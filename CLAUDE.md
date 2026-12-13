@@ -47,6 +47,8 @@ uvx ruff@0.17.5 check plugins scripts tests
 All checks passed!
 ```
 
+Two tests guard content, not code. `tests/test_voice_loop.py` requires the phrases in `HARD_RULE_MARKERS` to stay in `SKILL.md`, so rewording one fails `make check`; change a marker only when the rule itself changes. It also rejects calendar dates in the `voice-loop/passes/` records. `tests/test_evals.py` requires each `evals/case-*/` to hold its required files and graders, use only the allowed tags, and contain no calendar dates; it also requires `graders/matches-ideal.md` to contain the case's `ideal.md` and `graders/record-fidelity.md` to end with its `resources/record.md`, so edit the ideal or the record first, then copy it into its grader. Run one module with `python3 -m unittest tests.test_voice_loop`.
+
 ## Issue tracker
 
 GitHub Issues on `origin` (`ckrough/good-spirits-plugins`). The repository is user-owned and cannot set native issue types, so each issue carries a type label (`bug`, `feature`, or `task`) and a priority label (`p0` through `p4`).
