@@ -6,7 +6,7 @@ Free AI Agent plugins for volunteer work with animal shelters and rescues.
 
 Open your AI application and give it this prompt:
 
-> Please help me install the plugins from https://github.com/ckrough/goodspirits.
+> Please help me install the plugins from https://github.com/ckrough/good-spirits-plugins.
 
 Your agent will read this page and walk you through installation.
 
@@ -14,7 +14,7 @@ If you'd rather do it yourself, these are steps for Claude Desktop:
 
 1. In the Claude desktop app, open **Customize** in the sidebar, then choose **Plugins**.
 2. Choose **Add**, then **Add marketplace**.
-3. Type `ckrough/goodspirits` and confirm.
+3. Type `ckrough/good-spirits-plugins` and confirm.
 4. Find **Adoption Profile Writing** in the list (under **Discover**) and choose **Add**.
 
 ### For the agent doing the install
@@ -36,7 +36,7 @@ The plugin is saved to their Claude account, so after these steps it works in ev
 
 Don't edit any files in this repository or run its `make` commands to install. Those are for people who maintain this project.
 
-In a Claude Code session, ask them to type `/plugin marketplace add ckrough/goodspirits`, then `/plugin install adoption-profile-writing@goodspirits`, then `/reload-plugins`. In another app that reads Agent Skills, copy the folder [`plugins/adoption-profile-writing/skills/adoption-profile-writing`](plugins/adoption-profile-writing/skills/adoption-profile-writing/) into that app's skills folder.
+In a Claude Code session, ask them to type `/plugin marketplace add ckrough/good-spirits-plugins`, then `/plugin install adoption-profile-writing@goodspirits`, then `/reload-plugins`. In another app that reads Agent Skills, copy the folder [`plugins/adoption-profile-writing/skills/adoption-profile-writing`](plugins/adoption-profile-writing/skills/adoption-profile-writing/) into that app's skills folder.
 
 ## What's included
 

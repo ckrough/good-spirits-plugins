@@ -6,9 +6,9 @@ goodspirits is a Claude plugin marketplace for animal-rescue volunteers and staf
 
 ## Installing for a user
 
-The people who use this plugin are shelter volunteers working in the Claude desktop app. If the person asked you to install goodspirits, follow the "For the agent doing the install" section of `README.md`: walk them through Customize > Plugins > Add > Add marketplace, `ckrough/goodspirits`, then Add on Adoption Profile Writing, one step at a time in plain words.
+The people who use this plugin are shelter volunteers working in the Claude desktop app. If the person asked you to install goodspirits, follow the "For the agent doing the install" section of `README.md`: walk them through Customize > Plugins > Add > Add marketplace, `ckrough/good-spirits-plugins`, then Add on Adoption Profile Writing, one step at a time in plain words.
 
-In a Claude Code session, ask them to type `/plugin marketplace add ckrough/goodspirits`, then `/plugin install adoption-profile-writing@goodspirits`, then `/reload-plugins`. These three commands copy the ones in README.md's "For the agent doing the install" section; update both together.
+In a Claude Code session, ask them to type `/plugin marketplace add ckrough/good-spirits-plugins`, then `/plugin install adoption-profile-writing@goodspirits`, then `/reload-plugins`. These three commands copy the ones in README.md's "For the agent doing the install" section; update both together.
 
 Do not run `make` targets or edit files in this repository to install. The sections below are for maintainers.
 
@@ -49,7 +49,7 @@ All checks passed!
 
 ## Issue tracker
 
-GitHub Issues on `origin` (`ckrough/goodspirits`). The repository is user-owned and cannot set native issue types, so each issue carries a type label (`bug`, `feature`, or `task`) and a priority label (`p0` through `p4`).
+GitHub Issues on `origin` (`ckrough/good-spirits-plugins`). The repository is user-owned and cannot set native issue types, so each issue carries a type label (`bug`, `feature`, or `task`) and a priority label (`p0` through `p4`).
 
 ## Plugin enablement
 

@@ -8,14 +8,14 @@ In the Claude desktop app:
 
 1. Open **Customize** in the sidebar, then choose **Plugins**.
 2. Choose **Add**, then **Add marketplace**.
-3. Type `ckrough/goodspirits` and confirm.
+3. Type `ckrough/good-spirits-plugins` and confirm.
 4. Find **Adoption Profile Writing** in the list (under **Discover**) and choose **Add**.
 
 Or paste this into Claude and it will walk you through those steps:
 
-> Please help me install the plugins from https://github.com/ckrough/goodspirits.
+> Please help me install the plugins from https://github.com/ckrough/good-spirits-plugins.
 
-The [main page](https://github.com/ckrough/goodspirits#install) has more help if a step doesn't work.
+The [main page](https://github.com/ckrough/good-spirits-plugins#install) has more help if a step doesn't work.
 
 ## How to use it
 
@@ -63,4 +63,4 @@ It exits 0 when the draft passes and 1 when it lists fixes.
 
 ## License
 
-Apache License 2.0. See the [LICENSE](https://github.com/ckrough/goodspirits/blob/main/LICENSE) file.
+Apache License 2.0. See the [LICENSE](https://github.com/ckrough/good-spirits-plugins/blob/main/LICENSE) file.

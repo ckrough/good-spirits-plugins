@@ -22,7 +22,7 @@ The plugin carries its own eval suite: 3 to 5 anonymized cases, each pairing an 
 - goodspirits adds no dependencies and no lockfile (goodspirits `CLAUDE.md`, `Makefile`).
 - The eval runs only on the operator's machine, never in CI: the runner lacks the `claude` CLI, and GitHub passes no secrets to workflows from forks (`.github/workflows/check.yml`, GitHub Actions secrets documentation).
 - A run costs paid model calls: one drafting run and its graders per case per run, three runs per case by default (Claude Code plugin-evals documentation).
-- Anything pushed to the public `ckrough/goodspirits` repository cannot reliably be taken back, since it stays reachable in clones, forks, and cached commit views (GitHub "Removing sensitive data from a repository").
+- Anything pushed to the public `ckrough/good-spirits-plugins` repository cannot reliably be taken back, since it stays reachable in clones, forks, and cached commit views (GitHub "Removing sensitive data from a repository").
 - Each case is de-identified to NIST SP 800-188: direct identifiers removed (the animal's name, shelter ID, people's names, addresses, exact dates) and quasi-identifiers generalized (breed, age, intake date, location) (NIST SP 800-188).
 - Each case records its de-identification technique in ISO/IEC 20889 terms: pseudonymization, generalization, or suppression (ISO/IEC 20889:2018).
 - The operator reviews every case before it is committed (operator requirement, NIST SP 800-188).
