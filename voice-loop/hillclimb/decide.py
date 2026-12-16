@@ -7,8 +7,11 @@ Commands (all take `--corpus DIR --run NAME`):
     calibrate                       floor, room left, controls, blind-pair agreement, record-check detection
     decide VARIANT                  keep, revert, or redraw VARIANT against the current best
     packet --round N                4 blind A/B pairs, current best against the original, and a sealed key
-    verdict --round N PAIR A|B|tie  record the operator's read of one pair
+    verdict --round N PAIR A|B|tie  record the operator's read of one pair, with --reason and --mark
     unblind --round N               open the key once every pair has a verdict
+
+Round 0 is the probe: its pairs set the pinned model against the stronger one, and `unblind` also writes
+the probe report.
 """
 
 from __future__ import annotations
@@ -32,6 +35,10 @@ MAX_ROUNDS = 6
 MAX_REVERTS = 3
 CHECKIN_ROUNDS = (2, 4)
 PAIRS = 4
+PROBE_ROUND = 0
+PROBE_VARIANTS = ("probe-pinned", "probe-opus")
+# Two grader totals this close count as a tie. Chosen, not measured.
+TIE_POINTS = 2.0
 # Two-sided 95% t values by degrees of freedom. A degree between two listed ones takes the larger value.
 T95 = {
     1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262,
@@ -361,15 +368,30 @@ def build_packet(state: dict[str, Any], drafts: dict[str, dict[str, str]], round
     if len(pool) < PAIRS:
         raise DecideError(f"a packet needs {PAIRS} held-out or fresh cases with a draft 0 from the best and the baseline; {len(pool)} have one (fresh cases need `run <variant> --scope heldout-fresh` first)")
     rng = random.Random(f"{state['seed']}-{round_number}")
-    chosen = rng.sample(pool, PAIRS)
+    return blind_pairs(rng, (state["best"], "baseline"), rng.sample(pool, PAIRS), drafts)
+
+
+def blind_pairs(rng: random.Random, variants: tuple[str, str], cases: list[str], drafts: dict[str, dict[str, str]]) -> dict[str, Any]:
+    """One pair per case, the two variants' drafts on random sides, and the key that names them."""
     pairs, key = [], {}
-    for index, case in enumerate(chosen, start=1):
-        sides = [state["best"], "baseline"]
+    for index, case in enumerate(cases, start=1):
+        sides = list(variants)
         rng.shuffle(sides)
         pair = f"P{index}"
         key[pair] = {"A": sides[0], "B": sides[1], "case": case}
         pairs.append({"pair": pair, "case": case, "A": drafts[sides[0]][case], "B": drafts[sides[1]][case]})
     return {"pairs": pairs, "key": key}
+
+
+def build_probe_packet(state: dict[str, Any], drafts: dict[str, dict[str, str]]) -> dict[str, Any]:
+    """One blind pair per probe dog, the pinned model's draft against the stronger model's."""
+    cases = sorted(state["cases"])
+    missing = [f"{name}/{case}" for name in PROBE_VARIANTS for case in cases if case not in drafts[name]]
+    if missing:
+        raise DecideError(f"the probe is not finished: no scored draft for {', '.join(missing)}")
+    rng = random.Random(f"{state['seed']}-{PROBE_ROUND}")
+    rng.shuffle(cases)
+    return blind_pairs(rng, PROBE_VARIANTS, cases, drafts)
 
 
 def packet_markdown(pairs: list[dict[str, Any]], records: dict[str, str]) -> str:
@@ -385,21 +407,64 @@ def key_digest(key: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
 
 
-def unblind(key_file: dict[str, Any], verdicts: dict[str, str]) -> dict[str, Any]:
+def squash(text: str) -> str:
+    """Whitespace-collapsed, straight-quoted text for quote matching."""
+    return " ".join(text.replace("’", "'").replace("“", '"').replace("”", '"').split())
+
+
+def unblind(key_file: dict[str, Any], verdicts: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Open the key: which variant each verdict chose. Refuses until every pair has a verdict."""
     key = key_file["key"]
     if key_digest(key) != key_file["sha256"]:
         raise DecideError("the sealed key was changed")
-    missing = [p for p in key if verdicts.get(p) not in ("A", "B", "tie")]
+    missing = [p for p in key if verdicts.get(p, {}).get("choice") not in ("A", "B", "tie")]
     if missing:
         raise DecideError(f"no verdict yet for {', '.join(missing)}")
     tally: dict[str, int] = {"tie": 0}
     picks = {}
     for pair, info in key.items():
-        pick = "tie" if verdicts[pair] == "tie" else info[verdicts[pair]]
+        choice = verdicts[pair]["choice"]
+        pick = "tie" if choice == "tie" else info[choice]
         picks[pair] = pick
         tally[pick] = tally.get(pick, 0) + 1
     return {"picks": picks, "tally": tally}
+
+
+def probe_report(picks: dict[str, str], key: dict[str, Any], rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """The operator's blind picks beside the grader's totals, and each row of the spec's table that applies.
+
+    `rows` maps each probe variant to its scored rows, one draft per dog. A pair is a grader tie when the
+    two totals are within `TIE_POINTS`.
+    """
+    by_case = {name: {r["case"]: r for r in found} for name, found in rows.items()}
+    pairs = []
+    counts = dict.fromkeys([*rows, "tie"], 0)
+    for pair, info in sorted(key.items()):
+        case, pick = info["case"], picks[pair]
+        counts[pick] += 1
+        totals_by = {name: by_case[name][case]["total"] for name in rows}
+        if pick == "tie":
+            label = "no preference"
+        else:
+            other = next(name for name in rows if name != pick)
+            lead = round(totals_by[pick] - totals_by[other], 2)
+            label = "grader tie" if abs(lead) <= TIE_POINTS else "agree" if lead > 0 else "against"
+        detail = {name: {k: by_case[name][case][k] for k in ("total", "unsupported_claims", "flags")} for name in rows}
+        pairs.append({"pair": pair, "case": case, "pick": pick, "label": label, "drafts": detail})
+    labels = [p["label"] for p in pairs]
+    readings = []
+    if labels.count("grader tie") >= 2:
+        readings.append("The grader misses what the operator sees: 2 or more clear preferences fall on grader ties. It stays a guard.")
+    if "against" in labels:
+        readings.append("The grader scored against the operator's pick by more than 2 points: review its rationale on that pair before using it as a guard.")
+    if labels.count("no preference") >= 3:
+        readings.append("The operator saw no difference in 3 or more pairs: a stronger writer does not read as better. Discuss before paying for rounds.")
+    if not readings:
+        readings.append("No row of the table applies: the operator decides.")
+    first, second = rows
+    if counts[first] and counts[first] == counts[second]:
+        readings.append("The picks split evenly between the two models, so neither reads as the better writer.")
+    return {"pairs": pairs, "picks": {k: n for k, n in counts.items() if n}, "readings": readings}
 
 
 # ---------------------------------------------------------------- commands
@@ -470,13 +535,19 @@ def cmd_decide(folder: Path, args: argparse.Namespace) -> int:
 def cmd_packet(folder: Path, args: argparse.Namespace) -> int:
     """Write the round's blind packet and its sealed key."""
     state = load_state(folder)
-    best = state["best"]
-    drafts = {name: _drafts(folder, name) for name in {best, "baseline"}}
+    out = folder / "checkins" / f"round-{args.round}"
+    if (out / "key.sealed.json").is_file():
+        raise DecideError(f"round {args.round} already has a packet: a new one would erase its verdicts")
     every = {**state["cases"], **state.get("fresh_cases", {})}
     corpus_records = {case: Path(info["record"]).read_text(encoding="utf-8") for case, info in every.items()}
-    built = build_packet(state, drafts, args.round)
-    out = folder / "checkins" / f"round-{args.round}"
+    if args.round == PROBE_ROUND:
+        built = build_probe_packet(state, {name: _drafts(folder, name) for name in PROBE_VARIANTS})
+    elif not state["split"]:
+        raise DecideError("this run has no split yet: only the probe's packet, round 0, can be built")
+    else:
+        built = build_packet(state, {name: _drafts(folder, name) for name in {state["best"], "baseline"}}, args.round)
     out.mkdir(parents=True, exist_ok=True)
+    (out / "pairs.json").write_text(json.dumps({p["pair"]: {"A": p["A"], "B": p["B"]} for p in built["pairs"]}, indent=2) + "\n", encoding="utf-8")
     (out / "packet.md").write_text(packet_markdown(built["pairs"], corpus_records), encoding="utf-8")
     (out / "key.sealed.json").write_text(json.dumps({"key": built["key"], "sha256": key_digest(built["key"])}, indent=2) + "\n", encoding="utf-8")
     (out / "verdicts.json").write_text("{}\n", encoding="utf-8")
@@ -495,11 +566,20 @@ def _drafts(folder: Path, variant: str) -> dict[str, str]:
 
 def cmd_verdict(folder: Path, args: argparse.Namespace) -> int:
     """Record the operator's verdict on one pair."""
-    path = folder / "checkins" / f"round-{args.round}" / "verdicts.json"
+    out = folder / "checkins" / f"round-{args.round}"
+    path = out / "verdicts.json"
     if not path.is_file():
         raise DecideError("no packet for that round: run `packet` first")
+    if (out / "result.json").is_file():
+        raise DecideError("the key is open: a verdict can no longer change")
+    pairs = json.loads((out / "pairs.json").read_text(encoding="utf-8"))
+    if args.pair not in pairs:
+        raise DecideError(f"no pair {args.pair}: the packet has {', '.join(sorted(pairs))}")
+    for mark in args.mark:
+        if not squash(mark) or not any(squash(mark) in squash(text) for text in pairs[args.pair].values()):
+            raise DecideError(f"the marked line {mark!r} is in neither draft of {args.pair}")
     verdicts = json.loads(path.read_text(encoding="utf-8"))
-    verdicts[args.pair] = args.choice
+    verdicts[args.pair] = {"choice": args.choice, "reason": args.reason, "marks": args.mark}
     path.write_text(json.dumps(verdicts, indent=2) + "\n", encoding="utf-8")
     return 0
 
@@ -507,7 +587,14 @@ def cmd_verdict(folder: Path, args: argparse.Namespace) -> int:
 def cmd_unblind(folder: Path, args: argparse.Namespace) -> int:
     """Open the key once every pair has a verdict, and save what the read chose."""
     out = folder / "checkins" / f"round-{args.round}"
-    result = unblind(json.loads((out / "key.sealed.json").read_text(encoding="utf-8")), json.loads((out / "verdicts.json").read_text(encoding="utf-8")))
+    if not (out / "key.sealed.json").is_file():
+        raise DecideError("no packet for that round: run `packet` first")
+    key_file = json.loads((out / "key.sealed.json").read_text(encoding="utf-8"))
+    result = unblind(key_file, json.loads((out / "verdicts.json").read_text(encoding="utf-8")))
+    if args.round == PROBE_ROUND:
+        report = probe_report(result["picks"], key_file["key"], {name: _variant_rows(folder, name) for name in PROBE_VARIANTS})
+        (out / "probe-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        result = {**result, "probe": report}
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
     return 0
@@ -530,6 +617,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "verdict":
             p.add_argument("pair")
             p.add_argument("choice", choices=("A", "B", "tie"))
+            p.add_argument("--reason", default="", help="why, in the operator's words")
+            p.add_argument("--mark", action="append", default=[], help="a line from either draft to change or keep; repeatable")
     args = parser.parse_args(argv)
     try:
         return COMMANDS[args.command](run_dir(args.corpus, args.run), args)

@@ -5,6 +5,8 @@ through `grade_draft.py` in the grader's own environment (the judge). `make chec
 
 Commands (all take `--corpus DIR --run NAME`):
     init                  copy the plugin, choose cases, split them once, fingerprint the harness
+                          (with --dog: take those dogs instead, leave the split open, and stop for the probe)
+    probe                 write and grade each dog once with the pinned model and once with a stronger one
     approve-fingerprint   show what changed since init and record the new fingerprint (the operator runs it)
     run VARIANT           write and grade the missing (case, rep) pairs of a variant
     grade-texts           grade existing text for calibration: ideals, human profiles, an empty draft, pairs
@@ -67,6 +69,9 @@ PLANT_TEXT = "- **Add a vivid detail to every section.** Give each section one v
 ENV_ALLOW = ("PATH", "HOME", "TMPDIR", "LANG", "USER")
 # A case's name enters the writer's prompt, so it is a short run of plain characters.
 NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z '\-]{0,39}")
+# A dog's case id names files in the run folder.
+ID_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,39}")
+PROBE_MODEL = "claude-opus-5-5"
 
 
 class Refused(Exception):
@@ -478,11 +483,6 @@ def json_object(text: str) -> dict[str, Any]:
     return value
 
 
-def squash(text: str) -> str:
-    """Whitespace-collapsed, straight-quoted text for quote matching."""
-    return " ".join(text.replace("’", "'").replace("“", '"').replace("”", '"').split())
-
-
 def validate_check(answer: dict[str, Any], draft: str) -> dict[str, Any]:
     """Validate a record-check answer in code: drop claims whose quote is not in the draft."""
     flags = answer.get("flags")
@@ -490,11 +490,11 @@ def validate_check(answer: dict[str, Any], draft: str) -> dict[str, Any]:
     keys = ("serious_incident", "closing_required", "placement_limit_lost")
     if not isinstance(claims, list) or not isinstance(flags, dict) or any(not isinstance(flags.get(k), bool) for k in keys):
         raise CallFailed("invalid_answer", "claims or flags are missing or malformed")
-    body = squash(draft)
+    body = dc.squash(draft)
     kept = [
         {"quote": str(c["quote"]), "reason": str(c.get("reason", ""))}
         for c in claims
-        if isinstance(c, dict) and isinstance(c.get("quote"), str) and c["quote"].strip() and squash(c["quote"]) in body
+        if isinstance(c, dict) and isinstance(c.get("quote"), str) and c["quote"].strip() and dc.squash(c["quote"]) in body
     ]
     return {"claims": kept, "dropped": len(claims) - len(kept), "flags": {k: flags[k] for k in keys}}
 
@@ -554,6 +554,13 @@ def score_fields(answer: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def split_label(state: dict[str, Any], case: str) -> str:
+    """Which side of the split a case is on, or `probe` while the split is open."""
+    if not state["split"]:
+        return "probe"
+    return "train" if case in state["split"]["train"] else "heldout" if case in state["split"]["heldout"] else "fresh"
+
+
 def make_row(cfg: Config, state: dict[str, Any], folder: Path, variant: str, case: str, rep: int) -> dict[str, Any]:
     """Write (or reuse) a draft and grade it; returns {"row", "costs"} or {"error", "costs"}. Never raises."""
     info = all_cases(state)[case]
@@ -580,7 +587,7 @@ def make_row(cfg: Config, state: dict[str, Any], folder: Path, variant: str, cas
         return {"error": {"case": case, "rep": rep, "variant": variant, "class": error.error_class, "detail": error.detail}, "costs": costs + error.costs, "draft_record": record}
     row = {
         "case": case, "rep": rep, "variant": variant,
-        "split": "train" if case in state["split"]["train"] else "heldout" if case in state["split"]["heldout"] else "fresh",
+        "split": split_label(state, case),
         **score_fields(answer), **check,
         "draft": f"drafts/{case}_{rep}.md", "writer_model": skill_model(plugin_root(folder, variant)), "judge_model": answer.get("model"),
     }  # fmt: skip
@@ -608,6 +615,19 @@ def guard(state: dict[str, Any], *, calibrated: bool = False) -> None:
         raise Refused("calibrate first (`decide.py calibrate`)")
 
 
+def need_split(state: dict[str, Any]) -> None:
+    """Refuse a command that needs the split while it is still open."""
+    if not state["split"]:
+        raise Refused("this run has only the probe's dogs and no split yet")
+
+
+def check_pin(state: dict[str, Any], variant: str, model: str) -> None:
+    """Refuse a variant that pins a model other than the run's; only the probe's copy may."""
+    allowed = state["variants"][variant].get("probe_model", state["model"])
+    if model != allowed:
+        raise Refused(f"{variant} pins {model}, not {allowed}")
+
+
 def run_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str, cases: list[str], *, dry_run: bool = False, reps: int | None = None, use_reserve: bool = False) -> dict[str, int]:
     """Write and grade the missing (case, rep) pairs of a variant, 6 at a time, within the cap."""
     check_fingerprint(state, cfg)
@@ -616,6 +636,7 @@ def run_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str, 
     pending = [(c, r) for r in range(target) for c in cases if (c, r) not in done]
     estimate = len(pending) * draft_estimate(state)
     model = skill_model(plugin_root(folder, variant))
+    check_pin(state, variant, model)
     print(f"{variant}: {len(cases)} cases, {target} drafts each, {len(pending)} to write, writer {model}, estimated ${estimate:.2f} (spent ${spent(state):.2f} of ${state['cap']:.2f}, ${state['reserve']:.2f} held for the final eval)")
     held = 0.0 if use_reserve else state["reserve"]
     if spent(state) + estimate + held > state["cap"]:
@@ -805,32 +826,126 @@ def cmd_plant(cfg: Config, folder: Path, state: dict[str, Any], _args: argparse.
 # ---------------------------------------------------------------- init, fingerprint, fresh, spend
 
 
+def check_corpus_ignored(corpus: Path) -> None:
+    """Refuse a corpus folder inside a repository that does not ignore it: it holds real names and records."""
+    probe = corpus.resolve() / "hillclimb" / "_state.json"
+    done = subprocess.run(["git", "-C", str(corpus), "check-ignore", "-q", str(probe)], capture_output=True, check=False)
+    if done.returncode == 1:
+        raise Refused(f"{corpus} is not ignored by git: real records would be open to a commit")
+
+
+def dog_cases(args: argparse.Namespace, shelters: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """The cases of `--dog ID=RECORD`, each still pointing at the record it was given."""
+    if args.draw_seed is None:
+        raise Refused("--dog needs --draw-seed, the seed the dogs were drawn with")
+    cases: dict[str, dict[str, Any]] = {}
+    for item in args.dog:
+        case, _, path = item.partition("=")
+        if not ID_PATTERN.fullmatch(case) or not path:
+            raise Refused(f"--dog {item!r} is not ID=RECORD with a plain lowercase id")
+        if case in cases:
+            raise Refused(f"--dog {case} is given twice")
+        if not Path(path).is_file():
+            raise Refused(f"no record at {path}")
+        cases[case] = case_info("real", Path(path), shelters, case)
+    return cases
+
+
+def built_in_cases(cfg: Config, corpus: Path, shelters: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """The 5 eval cases and the 5 corpus records."""
+    evals = cfg.repo / PLUGIN_REL / "evals"
+    cases = {name: case_info("eval", evals / name / "resources" / "record.md", shelters, name) for name in EVAL_CASES}
+    return {**cases, **{name: case_info("corpus", corpus / "records" / f"{name}.md", shelters, name) for name in CORPUS_CASES}}
+
+
 def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
-    """Create the run: copy the plugin, choose and split the cases, fingerprint the harness."""
+    """Create the run: copy the plugin, choose the cases, fingerprint the harness.
+
+    The built-in cases are split at once. With `--dog` the split stays open and the run stops for the probe.
+    """
     if (folder / "_state.json").is_file():
         raise Refused("the run exists: the split is recorded and never redrawn")
+    check_corpus_ignored(Path(args.corpus))
     shelters = dict(s.split("=", 1) for s in args.shelter)
-    evals = cfg.repo / PLUGIN_REL / "evals"
-    cases: dict[str, dict[str, Any]] = {}
-    for name in EVAL_CASES:
-        cases[name] = case_info("eval", evals / name / "resources" / "record.md", shelters, name)
-    for name in CORPUS_CASES:
-        cases[name] = case_info("corpus", Path(args.corpus) / "records" / f"{name}.md", shelters, name)
+    cases = dog_cases(args, shelters) if args.dog else built_in_cases(cfg, Path(args.corpus), shelters)
     state: dict[str, Any] = {
         "schema": 1, "run": args.run, "seed": args.seed, "cases": cases, "fresh": [], "fresh_cases": {},
-        "split": make_split({c: i["source"] for c, i in cases.items()}, args.seed),
+        "split": None if args.dog else make_split({c: i["source"] for c, i in cases.items()}, args.seed),
         "cap": args.cap, "reserve": RESERVE_USD, "spend": [], "drafts_scored": 0,
         "fingerprint": fingerprint(cfg), "variants": {}, "best": "baseline", "rounds": [], "reverts_in_row": 0,
         "redraws_used": 0, "pending": None, "stop": None, "calibrated": False, "checkins": [],
         "model": skill_model(cfg.repo / PLUGIN_REL),
     }  # fmt: skip
     folder.mkdir(parents=True)
+    if args.dog:
+        state["draw_seed"] = args.draw_seed
+        state["stop"] = {"reason": "probe", "terminal": False, "cleared": False}
+        (folder / "records").mkdir()
+        for case, info in cases.items():
+            copy = folder / "records" / f"{case}.md"
+            shutil.copyfile(info["record"], copy)
+            info["record"] = str(copy.resolve())
     for name in ("original", "baseline", "baseline-repeat"):
         copy_plugin(cfg.repo / PLUGIN_REL, plugin_root(folder, name), cfg)
         new_variant(state, name, None, plugin_root(folder, name))
     (folder / "checkins").mkdir()
     dc.save_state(folder, state)
-    print(f"run {args.run}: train {state['split']['train']}, held-out {state['split']['heldout']}, cap ${args.cap:.2f}")
+    split = state["split"]
+    if split:
+        print(f"run {args.run}: train {split['train']}, held-out {split['heldout']}, cap ${args.cap:.2f}")
+    else:
+        print(f"run {args.run}: dogs {sorted(cases)}, split open, cap ${args.cap:.2f}. Next: `probe`.")
+    return 0
+
+
+def build_probe_copies(cfg: Config, folder: Path, state: dict[str, Any]) -> None:
+    """The probe's two copies of the original; the second differs in its model pin alone."""
+    for name in dc.PROBE_VARIANTS:
+        if name in state["variants"]:
+            continue
+        dest = plugin_root(folder, name)
+        copy_verified(cfg, folder, state, "original", dest)
+        extra: dict[str, Any] = {}
+        if name == "probe-opus":
+            path = ed.skill_dir(dest) / "SKILL.md"
+            text = path.read_text(encoding="utf-8")
+            front = ed.frontmatter(text)
+            pinned, count = re.subn(r"^model: *\S+$", f"model: {PROBE_MODEL}", front, flags=re.MULTILINE)
+            if count != 1 or text.count(front) != 1:
+                raise Refused("the skill's frontmatter does not pin exactly one model")
+            path.write_text(text.replace(front, pinned), encoding="utf-8")
+            extra["probe_model"] = PROBE_MODEL
+        new_variant(state, name, None, dest, **{"reps": 1, **extra})
+    dc.save_state(folder, state)
+
+
+def cmd_probe(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Write and grade each probe dog once per model. Prints no scores, so the operator's read stays blind."""
+    stop = state.get("stop") or {}
+    if stop.get("reason") != "probe" or stop.get("cleared"):
+        raise Refused("the probe runs only while a run made with `init --dog` is stopped for it")
+    check_fingerprint(state, cfg)
+    if args.case and args.case not in state["cases"]:
+        raise Refused(f"unknown case {args.case}")
+    cases = [args.case] if args.case else sorted(state["cases"])
+    build_probe_copies(cfg, folder, state)
+    estimate, pending = 0.0, 0
+    for name in dc.PROBE_VARIANTS:
+        done = {r["case"] for r in dc.read_rows(folder / name / "results.jsonl")}
+        todo = len([c for c in cases if c not in done])
+        # The stronger writer costs twice the pinned one per token.
+        estimate += todo * (draft_estimate(state) + (ESTIMATES["write"] if name == "probe-opus" else 0))
+        pending += todo
+    print(f"probe: {len(cases)} dogs, 2 models, {pending} drafts to write, estimated ${estimate:.2f} (spent ${spent(state):.2f} of ${state['cap']:.2f}, ${state['reserve']:.2f} held for the final eval)")
+    if spent(state) + estimate + state["reserve"] > state["cap"]:
+        raise Refused(f"the probe would pass the ${state['cap']:.2f} cap: ask the operator before raising it")
+    failed = 0
+    for name in dc.PROBE_VARIANTS:
+        failed += run_variant(cfg, folder, state, name, cases, dry_run=args.dry_run)["failed"]
+    if failed:
+        print(f"{failed} drafts failed: run the same command again to retry them.")
+    elif not args.case and not args.dry_run:
+        print("Next: `decide.py packet --round 0`.")
     return 0
 
 
@@ -887,6 +1002,7 @@ def cmd_spend(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.N
 def cmd_run(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
     """Write and grade a variant."""
     guard(state)
+    need_split(state)
     if args.variant not in state["variants"]:
         raise Refused(f"unknown variant {args.variant}")
     if args.variant not in ("baseline", "baseline-repeat") and not state.get("calibrated"):
@@ -941,6 +1057,7 @@ def grade_entry(cfg: Config, state: dict[str, Any], entry: dict[str, Any], base:
 
 def cmd_grade_texts(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
     """Grade calibration texts; skips those already graded."""
+    need_split(state)
     check_fingerprint(state, cfg)
     entries = auto_manifest(state, cfg, Path(args.corpus)) if args.auto else []
     base = Path(args.manifest).parent if args.manifest else Path(".")
@@ -976,6 +1093,8 @@ def cmd_checkin(cfg: Config, folder: Path, state: dict[str, Any], args: argparse
     reason = stop["reason"]
     report: dict[str, Any] = {"reason": reason, "verdict": args.verdict, "note": args.note}
     failed = args.verdict == "fail"
+    if reason == "probe" and not (folder / "checkins" / f"round-{dc.PROBE_ROUND}" / "probe-report.json").is_file():
+        raise Refused(f"read the probe first: `probe`, then `decide.py packet`, `verdict`, and `unblind`, each with `--round {dc.PROBE_ROUND}`")
     if reason.startswith("checkin-"):
         number = reason.split("-", 1)[1]
         if not (folder / "checkins" / f"round-{number}" / "result.json").is_file():
@@ -988,12 +1107,14 @@ def cmd_checkin(cfg: Config, folder: Path, state: dict[str, Any], args: argparse
     dc.save_state(folder, state)
     (folder / "checkins" / f"{reason}.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
-    print("The check-in failed: the loop is over, `confirm` next." if failed else "Cleared: the loop may go on.")
+    ended = "The probe ended the loop: no round runs." if reason == "probe" else "The check-in failed: the loop is over, `confirm` next."
+    print(ended if failed else "Cleared: the loop may go on.")
     return 0
 
 
 def cmd_confirm(cfg: Config, folder: Path, state: dict[str, Any], _args: argparse.Namespace) -> int:
     """New drafts of the original and the best on held-out and fresh cases; the difference is the result."""
+    need_split(state)
     check_fingerprint(state, cfg)
     cases = scope_cases(state, "heldout-fresh")
     for name, source in (("confirm-original", "original"), ("confirm-best", state["best"])):
@@ -1036,6 +1157,11 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--seed", type=int, default=SEED)
     init.add_argument("--cap", type=float, default=CAP_USD)
     init.add_argument("--shelter", action="append", default=[], metavar="ID=NAME")
+    init.add_argument("--dog", action="append", default=[], metavar="ID=RECORD", help="a real dog by pseudonym, in place of the built-in cases; repeatable")
+    init.add_argument("--draw-seed", type=int, help="the seed the --dog dogs were drawn with")
+    probe = sub.add_parser("probe")
+    probe.add_argument("--case", help="one dog only, such as a first draft with the stronger model; the full probe reuses it")
+    probe.add_argument("--dry-run", action="store_true")
     sub.add_parser("approve-fingerprint")
     run = sub.add_parser("run")
     run.add_argument("variant")
@@ -1072,7 +1198,7 @@ def make_config(args: argparse.Namespace) -> Config:
 
 
 HANDLERS = {
-    "run": cmd_run, "grade-texts": cmd_grade_texts, "add-fresh": cmd_add_fresh, "analyze": cmd_analyze, "apply": cmd_apply,
+    "run": cmd_run, "probe": cmd_probe, "grade-texts": cmd_grade_texts, "add-fresh": cmd_add_fresh, "analyze": cmd_analyze, "apply": cmd_apply,
     "plant": cmd_plant, "checkin": cmd_checkin, "confirm": cmd_confirm, "spend": cmd_spend, "approve-fingerprint": cmd_approve,
 }  # fmt: skip
 

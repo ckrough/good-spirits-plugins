@@ -47,7 +47,7 @@ if "stream-json" in argv:
     open(os.path.join(work, "profile.md"), "w").write(
         "ABOUT THIS PET\n%s runs. He is the full history with you kind.\n\nHOUSEHOLD FIT\nOk.\n\nTRAINING\nSits.\n\nGOOD TO KNOW\nJumps.\n\n"
         "The shelter will review %s's full history with you before you meet him.\n" % (name, name))
-    model = "claude-other" if mode == "wrongmodel" else "claude-sonnet-5-5"
+    model = "claude-other" if mode == "wrongmodel" else argv[argv.index("--model") + 1]
     plugins = [{{"name": "p", "path": plugin, "source": "p@inline"}}, {{"name": "b", "path": "builtin", "source": "b@builtin"}}]
     if mode == "stray":
         plugins.append({{"name": "x", "path": "/elsewhere/x", "source": "x@inline"}})
@@ -791,12 +791,13 @@ class RunnerTests(unittest.TestCase):
         key_file = {"key": built["key"], "sha256": dc.key_digest(built["key"])}
         self.assertNotIn("baseline", dc.packet_markdown(built["pairs"], {c: "r" for c in state["cases"]}))
         with self.assertRaisesRegex(dc.DecideError, "no verdict yet"):
-            dc.unblind(key_file, {"P1": "A", "P2": "B", "P3": "tie"})
-        got = dc.unblind(key_file, {"P1": "A", "P2": "B", "P3": "tie", "P4": "A"})
+            dc.unblind(key_file, {p: {"choice": "A"} for p in ("P1", "P2", "P3")})
+        verdicts = {p: {"choice": c, "reason": "", "marks": []} for p, c in (("P1", "A"), ("P2", "B"), ("P3", "tie"), ("P4", "A"))}
+        got = dc.unblind(key_file, verdicts)
         self.assertEqual(sum(got["tally"].values()), 4)
         key_file["key"]["P1"]["A"] = "tampered"
         with self.assertRaisesRegex(dc.DecideError, "changed"):
-            dc.unblind(key_file, {"P1": "A", "P2": "B", "P3": "tie", "P4": "A"})
+            dc.unblind(key_file, verdicts)
 
     def test_confirm_reports_held_out_only_without_fresh_records(self):
         state = self.init()
@@ -819,6 +820,153 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("zed", state["cases"])
         self.assertIn("zed", rr.scope_cases(state, "heldout-fresh"))
         self.assertNotIn("zed", rr.scope_cases(state, "all"))
+
+    # ------------------------------------------------------------ the probe
+
+    DOGS = ("aster", "basil", "cress", "dill")
+
+    def init_probe(self):
+        argv = ["--corpus", str(self.corpus), "--run", self.run_name, "init", "--draw-seed", "26"]
+        for dog in self.DOGS:
+            record = self.tmp / f"{dog}-record.md"
+            record.write_text(f"# {dog.title()}Dog\n\nShelter: Hollowbrook\n\nListing attributes:\n- Dogs: Good with Dogs\n\n## Week 1\n\nShe runs.\n", encoding="utf-8")
+            argv += ["--dog", f"{dog}={record}"]
+        self.assertEqual(rr.main(argv, self.cfg), 0)
+        self.folder = dc.run_dir(self.corpus, self.run_name)
+        return dc.load_state(self.folder)
+
+    def decide_cmd(self, *argv):
+        return dc.main(["--corpus", str(self.corpus), "--run", self.run_name, *argv])
+
+    def verdicts(self, choice="A"):
+        for pair in ("P1", "P2", "P3", "P4"):
+            self.assertEqual(self.decide_cmd("verdict", "--round", "0", pair, choice), 0)
+
+    def test_init_with_dogs_copies_records_and_leaves_the_split_open(self):
+        state = self.init_probe()
+        self.assertEqual(sorted(state["cases"]), list(self.DOGS))
+        self.assertIsNone(state["split"])
+        self.assertEqual(state["draw_seed"], 26)
+        self.assertEqual(state["stop"]["reason"], "probe")
+        for info in state["cases"].values():
+            self.assertIn(self.folder.resolve(), Path(info["record"]).parents)
+
+    def test_init_with_dogs_needs_a_draw_seed_and_plain_unique_ids(self):
+        record = self.tmp / "one.md"
+        record.write_text("# One\n\nShelter: Hollowbrook\n", encoding="utf-8")
+        base = ["--corpus", str(self.corpus), "--run", self.run_name, "init"]
+        for extra in (["--dog", f"one={record}"], ["--draw-seed", "1", "--dog", f"../one={record}"], ["--draw-seed", "1", "--dog", f"one={record}", "--dog", f"one={record}"], ["--draw-seed", "1", "--dog", "one"]):
+            with self.subTest(extra):
+                self.assertEqual(rr.main([*base, *extra], self.cfg), 2)
+                self.assertFalse(dc.run_dir(self.corpus, self.run_name).exists())
+
+    def test_a_corpus_git_would_track_is_refused(self):
+        def git(code):
+            return mock.patch.object(rr.subprocess, "run", return_value=mock.Mock(returncode=code))
+
+        with git(1), self.assertRaisesRegex(rr.Refused, "not ignored"):
+            rr.check_corpus_ignored(self.corpus)
+        for code in (0, 128):
+            with git(code):
+                rr.check_corpus_ignored(self.corpus)
+
+    def test_probe_copies_differ_in_the_pin_alone(self):
+        self.init_probe()
+        self.assertEqual(self.run_cmd("probe", "--dry-run"), 0)
+        pinned, opus = (rr.plugin_root(self.folder, n) for n in ("probe-pinned", "probe-opus"))
+        changed = []
+        for path in sorted(p for p in pinned.rglob("*") if p.is_file()):
+            a, b = path.read_bytes(), (opus / path.relative_to(pinned)).read_bytes()
+            if a != b:
+                changed += [(x, y) for x, y in zip(a.decode().splitlines(), b.decode().splitlines(), strict=True) if x != y]
+        self.assertEqual(changed, [("model: claude-sonnet-5-5", "model: claude-opus-5-5")])
+
+    def test_any_other_changed_pin_is_refused(self):
+        state = self.init()
+        skill = rr.plugin_root(self.folder, "baseline") / "skills/adoption-profile-writing/SKILL.md"
+        skill.write_text(skill.read_text(encoding="utf-8").replace("model: claude-sonnet-5-5", "model: claude-opus-5-5"), encoding="utf-8")
+        rr.new_variant(state, "baseline", None, rr.plugin_root(self.folder, "baseline"))
+        with self.assertRaisesRegex(rr.Refused, "pins claude-opus-5-5"):
+            rr.run_variant(self.cfg, self.folder, state, "baseline", ["briar"], dry_run=True)
+
+    def test_probe_end_to_end_stops_until_the_report_is_read(self):
+        self.init_probe()
+        self.assertEqual(self.run_cmd("run", "baseline"), 2, "before the probe")
+        self.assertEqual(self.run_cmd("grade-texts", "--auto"), 2)
+        self.assertEqual(self.run_cmd("confirm"), 2)
+        self.assertEqual(self.run_cmd("checkin", "--verdict", "pass"), 2, "no report yet")
+        self.assertEqual(self.run_cmd("probe", "--case", "aster"), 0)
+        self.assertEqual(self.decide_cmd("packet", "--round", "0"), 2, "drafts are missing")
+        self.assertEqual(self.run_cmd("probe"), 0)
+        found = [r for n in ("probe-pinned", "probe-opus") for r in dc.read_rows(self.folder / n / "results.jsonl")]
+        self.assertEqual(len(found), 8)
+        self.assertEqual({(r["variant"], r["writer_model"], r["split"]) for r in found}, {("probe-pinned", "claude-sonnet-5-5", "probe"), ("probe-opus", "claude-opus-5-5", "probe")})
+        self.assertEqual(self.decide_cmd("packet", "--round", "0"), 0)
+        packet = (self.folder / "checkins/round-0/packet.md").read_text(encoding="utf-8")
+        self.assertNotRegex(packet, r"(?i)probe-|opus|sonnet")
+        self.assertEqual(self.run_cmd("run", "baseline"), 2, "before the verdicts")
+        self.assertEqual(self.decide_cmd("unblind", "--round", "0"), 2)
+        self.verdicts()
+        self.assertEqual(self.decide_cmd("unblind", "--round", "0"), 0)
+        report = json.loads((self.folder / "checkins/round-0/probe-report.json").read_text(encoding="utf-8"))
+        self.assertEqual((len(report["pairs"]), sum(report["picks"].values())), (4, 4))
+        self.assertEqual(self.run_cmd("run", "baseline"), 2, "before the check-in")
+        self.assertEqual(self.run_cmd("checkin", "--verdict", "pass"), 0)
+        self.assertEqual(self.run_cmd("run", "baseline"), 2, "the split is still open")
+
+    def test_probe_is_refused_over_the_cap_and_outside_its_stop(self):
+        state = self.init_probe()
+        state["cap"] = 21.0
+        dc.save_state(self.folder, state)
+        self.assertEqual(self.run_cmd("probe"), 2)
+        self.assertEqual(rr.spent(dc.load_state(self.folder)), 0)
+        state["cap"], state["stop"] = 220.0, {"reason": "probe", "terminal": False, "cleared": True}
+        dc.save_state(self.folder, state)
+        self.assertEqual(self.run_cmd("probe"), 2)
+
+    def test_packet_and_verdict_refusals_and_what_a_verdict_keeps(self):
+        self.init_probe()
+        self.assertEqual(self.run_cmd("probe"), 0)
+        self.assertEqual(self.decide_cmd("packet", "--round", "0"), 0)
+        self.assertEqual(self.decide_cmd("verdict", "--round", "0", "P9", "A"), 2, "unknown pair")
+        self.assertEqual(self.decide_cmd("verdict", "--round", "0", "P1", "A", "--mark", "words in neither draft"), 2)
+        self.assertEqual(self.decide_cmd("verdict", "--round", "0", "P1", "B", "--reason", "reads warmer", "--mark", "Jumps."), 0)
+        path = self.folder / "checkins/round-0/verdicts.json"
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["P1"], {"choice": "B", "reason": "reads warmer", "marks": ["Jumps."]})
+        self.assertEqual(self.decide_cmd("packet", "--round", "0"), 2, "a packet is never overwritten")
+        self.assertIn("P1", json.loads(path.read_text(encoding="utf-8")))
+        self.verdicts()
+        self.assertEqual(self.decide_cmd("unblind", "--round", "0"), 0)
+        self.assertEqual(self.decide_cmd("verdict", "--round", "0", "P1", "A"), 2, "the key is open")
+
+
+class ProbeReportTests(unittest.TestCase):
+    def report(self, *pairs):
+        """Each pair is (pick, pinned total, opus total)."""
+        picks, key, rows_by = {}, {}, {"probe-pinned": [], "probe-opus": []}
+        for i, (pick, pinned, opus) in enumerate(pairs, start=1):
+            case = f"d{i}"
+            picks[f"P{i}"] = pick
+            key[f"P{i}"] = {"A": "probe-pinned", "B": "probe-opus", "case": case}
+            for name, total in (("probe-pinned", pinned), ("probe-opus", opus)):
+                rows_by[name].append({"case": case, "rep": 0, "total": total, "unsupported_claims": 0.0, "flags": {}})
+        return dc.probe_report(picks, key, rows_by)
+
+    def test_labels_and_the_two_point_boundary(self):
+        out = self.report(("probe-opus", 90.0, 92.0), ("probe-opus", 90.0, 92.01), ("probe-pinned", 90.0, 95.0), ("tie", 80.0, 95.0))
+        self.assertEqual([p["label"] for p in out["pairs"]], ["grader tie", "agree", "against", "no preference"])
+        self.assertEqual(out["picks"], {"probe-opus": 2, "probe-pinned": 1, "tie": 1})
+
+    def test_each_row_of_the_table(self):
+        def reading(*pairs):
+            return " ".join(self.report(*pairs)["readings"])
+
+        tie_opus, tie_pinned, same, agree = ("probe-opus", 90.0, 90.0), ("probe-pinned", 90.0, 90.0), ("tie", 90.0, 90.0), ("probe-opus", 90.0, 95.0)
+        self.assertIn("misses", reading(tie_opus, tie_opus, agree, agree))
+        self.assertIn("split", reading(tie_opus, tie_opus, tie_pinned, tie_pinned))
+        self.assertIn("against", reading(("probe-pinned", 90.0, 95.0), agree, agree, agree))
+        self.assertIn("no difference", reading(same, same, same, agree))
+        self.assertIn("No row", reading(agree, agree, agree, agree))
 
 
 if __name__ == "__main__":
