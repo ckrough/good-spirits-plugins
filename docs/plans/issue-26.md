@@ -8,7 +8,9 @@ date: 2026-12-16
 
 ## Context
 
-Implements `docs/specs/issue-26.md`: a maintainer loop that writes profiles with a working copy of the skill, grades them, tries one edit at a time, and keeps or reverts it by fixed rules. This plan builds and tests the tool with no model call. The paid runs (smoke, planted bad edit, calibration, rounds) follow the build, with the operator.
+Implements `docs/specs/issue-26.md`: a maintainer loop that writes profiles with a working copy of the skill, grades them, tries one edit at a time, and keeps or reverts it by fixed rules. This plan builds and tests the tool with no model call. The paid runs follow the build, with the operator.
+
+Steps 1 to 6 are built, against the spec's first version. The smoke run then showed the grader near its limit on this skill's profiles, and the spec now makes the operator's blind preference on real dogs the measure. Steps 7 to 11 change the tool to match. Where they differ from steps 1 to 6, steps 7 to 11 hold.
 
 ## Files
 
@@ -18,6 +20,7 @@ Implements `docs/specs/issue-26.md`: a maintainer loop that writes profiles with
 - `voice-loop/hillclimb/run_round.py`
 - `voice-loop/hillclimb/prompts/analyze.md`
 - `voice-loop/hillclimb/prompts/record-check.md`
+- `voice-loop/hillclimb/prompts/prefer.md`
 - `tests/test_hillclimb.py`
 - `tests/test_voice_loop.py`
 - `Makefile`
@@ -49,6 +52,24 @@ Implements `docs/specs/issue-26.md`: a maintainer loop that writes profiles with
    - A call with no usage record is charged an estimate.
 5. **Makefile, `README.md`, `voice-loop/README.md`, `CLAUDE.md`.** Lint and format cover `voice-loop/hillclimb`. The voice-loop section lists the commands in order and says to point `FOHA_TOOLS_DIR` at a worktree pinned to one grader commit.
 6. **Rules-only comparison** against stored live pages, as Verification describes.
+7. **The probe, with tests.** This step comes first and ships alone, because its result decides whether steps 8 to 11 are worth building. It ends with `make check`.
+   - `init --dog ID=RECORD` (repeatable, with `--draw-seed`) replaces the built-in cases when given. It copies each record into the run folder, records the seed, leaves `split` null, and sets a `probe` stop. `make_row` labels these rows `probe`. Without `--dog`, `init` works as before until step 8 replaces it.
+   - `init` refuses a corpus folder that git tracks or does not ignore. Records keep the dog's real name, because the writer needs it; only the case id is a pseudonym.
+   - `probe` builds `probe-pinned` and `probe-opus` with `copy_verified`. The second changes one line, the `model:` pin. It prints one estimate for both, checks it against the cap, writes one draft per dog and model, and prints no scores. `--case` limits it to one dog, so a first Opus draft can be checked and then reused.
+   - `run_variant` refuses a variant whose pin differs from the run's model, except `probe-opus`.
+   - The probe is round 0 of `packet`, `verdict`, and `unblind`. A verdict is a choice, a reason, and marked lines. `packet` refuses to overwrite a packet. `verdict` refuses an unknown pair, a mark found in neither draft, and any change after the key is opened.
+   - `probe_report` in `decide.py` labels each pair tie (2.0 points or less), agree, against, or no preference, counts picks per model, and prints every row of the spec's table that applies, or that none does. `unblind --round 0` writes it.
+   - Only `probe` runs under the `probe` stop. `checkin` clears it only once the report exists. `run`, `confirm`, and `grade-texts` refuse while `split` is null.
+   - Earlier spending is recorded with the existing `spend --kind carried`.
+   - `voice-loop/README.md` gains the probe's commands.
+   - If the operator stops after the probe, steps 8 to 11 are dropped, and the operator decides whether the built tool merges.
+
+Steps 8 to 11 are planned again after the probe, with another architect review. They start from these points:
+
+8. **The draw, roles, and split.** A `draw` command makes one seeded draw for the remaining dogs, by share of restricted dogs, leaving out corpus dogs, and stores the seed, pool hash, and order in the corpus. Each dog is learning, held-out, guard, or confirm. The 4 probe dogs divide 2 and 2. `run` covers 8 real dogs and 5 guards at 2 drafts, and refuses a confirm dog.
+9. **The decision.** The first `decide` applies the guards and returns `revert` or `read`; `packet` refuses anything but `read`; `decide` after `unblind` counts the picks and closes the round. `run_round.py` writes missing unread drafts before `packet`, and guards compare drafts 0 and 1 only. Check-ins need no packet, and compare claims and grader score with the original. Removed, with their tests: the redraw path, the score-gain rule, `grade-texts`, the calibration controls, `add-fresh`, and the `heldout-fresh` scope.
+10. **The proposer, the recorded-only judge, and confirm.** `analyze` adds the operator's reasons and marked lines, and refuses every dog that is not a learning dog. `judge-pairs` refuses before `unblind`, asks in both orders, records a split answer as no preference, and reports against the three bars; `decide` never reads it. `confirm` writes 2 drafts per side of the confirm dogs, builds 8 pairs, applies the guards, and does not spend the final eval's reserve.
+11. **Docs and the name search.** `voice-loop/README.md` and `CLAUDE.md` describe the new order. Before the pull request, the branch's diff, commit messages, and the pull request text are searched for every name in the corpus key. Then `make verify` and the verifier agent again.
 
 ## Tests
 
@@ -63,9 +84,20 @@ Implements `docs/specs/issue-26.md`: a maintainer loop that writes profiles with
 - a held-out leak by id and by name; one refused proposal per rule;
 - the flag vote, the quote check, the closing-line check, and `unblind` with a verdict missing.
 
+Step 7 adds tests that:
+
+- `init --dog` copies records, stores the seed, and leaves the split null, and that an unignored corpus folder is refused;
+- the two probe copies differ in the pin alone, and any other changed pin is refused;
+- `run baseline` is refused before the probe, before the verdicts, and before the check-in;
+- each `packet` and `verdict` refusal holds, and reasons and marks are saved;
+- the report covers each row, the 2.0 boundary, an agreeing pair, and a 2-2 split between models;
+- with stubs, `init`, `probe`, 4 verdicts, and `unblind` give 8 rows, one packet, and one report.
+
+Verdicts change from a bare choice to a record, so the existing `unblind` tests change with them.
+
 ## Experiments
 
-No experiment warranted: the parser path ran on 33 existing drafts this session with all four sections parsed, the stream shape was read from saved runs, and dropping `--json-schema` removes the one untested CLI behavior. The smoke run exercises the rest before any round.
+No experiment warranted: the parser path ran on 33 existing drafts this session with all four sections parsed, the stream shape was read from saved runs, and dropping `--json-schema` removes the one untested CLI behavior. The smoke run has since exercised the rest. Opus as the clean-room writer is untested, so the probe writes one Opus draft first and then reuses it.
 
 ## Verification
 
@@ -100,3 +132,17 @@ No experiment warranted: the parser path ran on 33 existing drafts this session 
 - Nit: the planted edit needs a home -> amended, `plant`.
 - Nit: subcommands and `sys.path` -> amended.
 - Nit: root README -> amended, one sentence.
+
+Second review, of steps 7 to 11:
+
+- Important: `init` could not take 4 dogs or leave the split open -> amended, `init --dog`.
+- Important: nothing performs the draw -> amended for the remaining dogs, step 8. The first 4 were drawn by a script outside the tool, and step 7 records the seed.
+- Important: the guard baseline could run before the probe was read -> amended, the `probe` stop.
+- Important: packet and verdict formats, and reruns that erased verdicts -> amended.
+- Important: the spec's table leaves outcomes uncovered -> amended, the report says so.
+- Important: a changed pin had no check -> amended, in `run_variant`.
+- Important: real names could reach tracked files -> amended in part. The corpus must be ignored by git, and step 11 searches for names. Refusing a record that holds the dog's name was not adopted, because the profile needs the name.
+- Important: step 7 deferred its docs, tests, and exit -> amended.
+- Important: check-in deadlock, two-phase `decide`, unread drafts, leak check, `confirm`, judge command, and baseline drafts -> amended, in steps 8 to 10.
+- Nit: one cost estimate, the 2 and 2 split, the reserve, and the outdated experiment note -> amended.
+- Nit: `approve-fingerprint` after steps 8 to 10 -> not amended, the runner already refuses until the operator runs it.
