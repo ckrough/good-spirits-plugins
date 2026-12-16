@@ -54,8 +54,8 @@ SEED = 20261216
 REPS = dc.BASE_REPS
 EVAL_CASES = ("case-bramble", "case-clover", "case-juniper", "case-marlow", "case-tansy")
 CORPUS_CASES = ("briar", "fennel", "hazel", "thistle", "yarrow")
-# Dollars per million tokens (input, output). Estimates for the cap: edit when prices change.
-PRICES = {"opus": (5.0, 25.0), "sonnet": (3.0, 15.0), "haiku": (1.0, 5.0)}
+# Dollars per million tokens (input, output, cache read) for Opus 5.5 and Sonnet 5.5. Edit when prices change.
+PRICES = {"opus": (4.0, 20.0, 0.20), "sonnet": (2.0, 10.0, 0.10)}
 # Charged when a call returns no usage record.
 ESTIMATES = {"write": 0.40, "grade": 0.45, "check": 0.15, "analyze": 1.50}
 DRAFT_ESTIMATE = ESTIMATES["write"] + ESTIMATES["grade"] + 2.5 * ESTIMATES["check"]
@@ -118,9 +118,10 @@ class Config:
 def usage_cost(usage: dict[str, Any], model: str | None) -> float:
     """Dollars for one call's token usage at the price table."""
     family = next((k for k in PRICES if model and k in model), "sonnet")
-    price_in, price_out = PRICES[family]
-    tokens_in = usage.get("input_tokens", 0) + 1.25 * usage.get("cache_creation_input_tokens", 0) + 0.1 * usage.get("cache_read_input_tokens", 0)
-    return (tokens_in * price_in + usage.get("output_tokens", 0) * price_out) / 1e6
+    price_in, price_out, price_read = PRICES[family]
+    tokens_in = usage.get("input_tokens", 0) + 1.25 * usage.get("cache_creation_input_tokens", 0)
+    read = usage.get("cache_read_input_tokens", 0) * price_read
+    return (tokens_in * price_in + read + usage.get("output_tokens", 0) * price_out) / 1e6
 
 
 def cost_entry(kind: str, usd: float | None, fallback: str) -> dict[str, Any]:
@@ -889,7 +890,12 @@ def cmd_run(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Nam
         raise Refused(f"unknown variant {args.variant}")
     if args.variant not in ("baseline", "baseline-repeat") and not state.get("calibrated"):
         raise Refused("only baseline and baseline-repeat run before calibration")
-    run_variant(cfg, folder, state, args.variant, scope_cases(state, args.scope), dry_run=args.dry_run)
+    cases = scope_cases(state, args.scope)
+    if args.case:
+        if args.case not in cases:
+            raise Refused(f"unknown case {args.case} in scope {args.scope}")
+        cases = [args.case]
+    run_variant(cfg, folder, state, args.variant, cases, dry_run=args.dry_run)
     return 0
 
 
@@ -1033,6 +1039,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run")
     run.add_argument("variant")
     run.add_argument("--scope", choices=("all", "heldout-fresh"), default="all")
+    run.add_argument("--case", help="one case only, such as a smoke run; a later full run skips its finished drafts")
     run.add_argument("--dry-run", action="store_true")
     grade = sub.add_parser("grade-texts")
     grade.add_argument("--manifest")

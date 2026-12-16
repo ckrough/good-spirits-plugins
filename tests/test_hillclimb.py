@@ -133,6 +133,14 @@ class ScoreTests(unittest.TestCase):
             dc.noise_floor([1.0])
 
 
+class CostTests(unittest.TestCase):
+    def test_usage_cost_prices_each_token_kind(self):
+        million = 1_000_000
+        usage = {"input_tokens": million, "cache_creation_input_tokens": million, "cache_read_input_tokens": million, "output_tokens": million}
+        self.assertAlmostEqual(rr.usage_cost(usage, "claude-sonnet-5-5"), 2.0 + 2.5 + 0.10 + 10.0)
+        self.assertAlmostEqual(rr.usage_cost(usage, "claude-opus-5-5"), 4.0 + 5.0 + 0.20 + 20.0)
+
+
 class DecideTests(unittest.TestCase):
     def go(self, variant, best, **kw):
         args = {"cases": CASES, "heldout": HELD, "floor": FLOOR}
@@ -448,6 +456,16 @@ class RunnerTests(unittest.TestCase):
             if p.is_file() and "__pycache__" not in p.parts and "results" not in p.parts:
                 digest.update(p.read_bytes())
         return digest.hexdigest()
+
+    def test_one_case_run_is_reused_by_the_full_run(self):
+        self.init()
+        self.assertEqual(self.run_cmd("run", "baseline", "--case", "no-such-dog"), 2)
+        self.assertEqual(self.run_cmd("run", "baseline", "--case", "thistle"), 0)
+        rows = dc.read_rows(self.folder / "baseline/results.jsonl")
+        self.assertEqual(sorted((r["case"], r["rep"]) for r in rows), [("thistle", 0), ("thistle", 1), ("thistle", 2)])
+        self.assertEqual(self.run_cmd("run", "baseline"), 0)
+        pairs = [(r["case"], r["rep"]) for r in dc.read_rows(self.folder / "baseline/results.jsonl")]
+        self.assertEqual((len(pairs), len(set(pairs))), (30, 30))
 
     def run_cmd(self, *argv):
         return rr.main(["--corpus", str(self.corpus), "--run", self.run_name, *argv], self.cfg)
