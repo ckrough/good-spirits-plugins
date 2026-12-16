@@ -390,6 +390,30 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(rr.check_stream(self.stream(Path("/elsewhere")), plugin, pin)[0], "stray_plugin")
         self.assertEqual(rr.stream_cost(self.stream(plugin)), 0.3)
 
+    def bash(self, plugin, *calls):
+        """A stream of Bash calls, each (command, is_error, output)."""
+        head, tail = self.stream(plugin, checker=False).splitlines()
+        events = [head]
+        for i, (command, is_error, output) in enumerate(calls):
+            events.append(json.dumps({"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [{"type": "tool_use", "id": f"b{i}", "name": "Bash", "input": {"command": command}}]}}))
+            events.append(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"b{i}", "is_error": is_error, "content": output}]}}))
+        return "\n".join([*events, tail])
+
+    def test_a_checker_that_reports_fixes_still_ran(self):
+        plugin, pin = Path("/runs/v1/plugins/adoption-profile-writing"), "claude-sonnet-5-5"
+        command = f"python3 {plugin}/skills/x/scripts/check_draft.py p.md"
+        self.assertEqual(rr.check_stream(self.bash(plugin, (command, True, "Exit code 1\n...\nRESULT: FIX: word count 131")), plugin, pin), ("", ""))
+        self.assertEqual(rr.check_stream(self.bash(plugin, (command, True, "Exit code 2\nNo such file")), plugin, pin)[0], "no_checker_run")
+
+    def test_a_relative_checker_counts_only_after_a_cd_into_the_variant(self):
+        plugin, pin = Path("/runs/v1/plugins/adoption-profile-writing"), "claude-sonnet-5-5"
+        run = ("python3 scripts/check_draft.py p.md", False, "RESULT: PASS")
+        for where, want in ((f"{plugin}/skills/x", ""), ("/elsewhere", "no_checker_run"), (f"{plugin}-other/skills/x", "no_checker_run")):
+            with self.subTest(where):
+                self.assertEqual(rr.check_stream(self.bash(plugin, (f"cd {where} && cat a.md", False, "text"), run), plugin, pin)[0], want)
+        left = self.bash(plugin, (f"cd {plugin}/skills/x && ls", False, ""), ("cd /elsewhere", False, ""), run)
+        self.assertEqual(rr.check_stream(left, plugin, pin)[0], "no_checker_run")
+
 
 class EditTests(unittest.TestCase):
     @classmethod

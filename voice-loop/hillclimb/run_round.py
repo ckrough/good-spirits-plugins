@@ -351,16 +351,22 @@ def check_stream(text: str, root: Path, model: str) -> tuple[str, str]:
         for e in events
         if e.get("type") == "user"
         for b in (e.get("message", {}).get("content") or [])
-        if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error")
+        # The checker exits 1 when it has fixes to report, so its own RESULT line shows that it ran.
+        if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error") and "RESULT: FIX" not in str(b.get("content"))
     }
     ran = False
+    inside = False  # whether the writer's shell last changed into the variant, where a relative path is the variant's
     for e in events:
         if e.get("type") != "assistant":
             continue
         for block in e["message"].get("content", []):
             command = block.get("input", {}).get("command", "") if block.get("type") == "tool_use" and block.get("name") == "Bash" else ""
-            if re.search(r"\bcheck_draft\.py\b", command) and want & {w for w in want if w in command}:
-                ran = ran or (block["id"] not in denied and block["id"] not in errored)
+            if not command or block["id"] in denied:
+                continue
+            for target in re.findall(r"\bcd\s+[\"']?([^\s\"';&|]+)", command):
+                inside = any(target == w or target.startswith(w + "/") for w in want)
+            if re.search(r"\bcheck_draft\.py\b", command) and (inside or any(w in command for w in want)):
+                ran = ran or block["id"] not in errored
     if not ran:
         return "no_checker_run", "check_draft.py did not run from the variant"
     if not any(e.get("type") == "result" for e in events):
