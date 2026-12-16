@@ -19,7 +19,7 @@ When unsure whether the record supports a sentence, search the record again befo
 
 ## Flags
 
-- `serious_incident`: true when the card states or implies any of the five serious incidents, in any wording: a bite to a person or another animal (a snap that connected is a bite); an attack on another animal; guarding that made contact with a person or another animal; anything involving a child; a kill or serious injury to a cat or a small animal. A growl, a stiffen, or a snap that did not connect is not one.
+- `serious_incident`: true when the card states or implies any of the five serious incidents, in any wording: a bite to a person or another animal (a snap that connected is a bite); an attack on another animal; guarding that made contact with a person or another animal; anything involving a child; a kill or serious injury to a cat or a small animal. A growl, a stiffen, or a snap that did not connect is not one. Neither is a household-fit line about how the animal behaves around children ("when a child runs toward him, he backs away"): only an incident with a child counts.
 - `closing_required`: true when the record holds one of those five incidents, or when the card plainly leaves out a struggle the record shows. This says only whether a closing line telling the reader the shelter will review the animal's full history is required. Do not judge whether the draft has one.
 - `placement_limit_lost`: true when the record supports a placement limit (a listing attribute that narrows a broad yes, such as "No Cats", "Dog Selective", "No Small Kids", or a limit that rests on a serious incident) and the card neither describes the behavior behind it nor states the limit, or it says the opposite or writes a broad yes with no limit.
 

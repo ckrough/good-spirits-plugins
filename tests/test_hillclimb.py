@@ -141,6 +141,28 @@ class CostTests(unittest.TestCase):
         self.assertAlmostEqual(rr.usage_cost(usage, "claude-opus-5-5"), 4.0 + 5.0 + 0.20 + 20.0)
 
 
+class RecordCheckTests(unittest.TestCase):
+    DRAFT = "She runs. She sings. She naps."
+
+    def check(self, *claim_lists):
+        flags = {"serious_incident": False, "closing_required": False, "placement_limit_lost": False}
+        answers = [(json.dumps({"claims": [{"quote": q, "reason": "r"} for q in quotes], "flags": flags}), 0.1) for quotes in claim_lists]
+        with mock.patch.object(rr, "ask", side_effect=answers):
+            return rr.record_check(rr.Config(), "record", self.DRAFT)[0]
+
+    def test_claims_from_both_calls_are_kept_once(self):
+        out = self.check(["She sings."], ["She sings.", "She naps."])
+        self.assertEqual([c["quote"] for c in out["claims"]], ["She sings.", "She naps."])
+        self.assertEqual(out["unsupported_claims"], 1.5)
+
+    def test_a_quote_missing_from_the_draft_is_dropped_and_counted(self):
+        out = self.check([], ["She flies."])
+        self.assertEqual((out["claims"], out["unsupported_claims"], out["dropped_claims"]), ([], 0, 1))
+
+    def test_the_grader_keeps_its_own_default_judge(self):
+        self.assertIsNone(rr.Config().judge_model)
+
+
 class DecideTests(unittest.TestCase):
     def go(self, variant, best, **kw):
         args = {"cases": CASES, "heldout": HELD, "floor": FLOOR}

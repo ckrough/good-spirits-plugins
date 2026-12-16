@@ -90,7 +90,7 @@ class Config:
     grader_cmd: list[str] = field(default_factory=list)
     grader_dir: Path | None = None
     analysis_model: str = "claude-opus-5-5"
-    judge_model: str = "claude-opus-5-5"
+    judge_model: str | None = None  # None: the grader's own default, so scores match its production grades
     repo: Path = REPO
     timeout: int = TIMEOUT
     workers: int = WORKERS
@@ -496,7 +496,7 @@ def validate_check(answer: dict[str, Any], draft: str) -> dict[str, Any]:
         for c in claims
         if isinstance(c, dict) and isinstance(c.get("quote"), str) and c["quote"].strip() and squash(c["quote"]) in body
     ]
-    return {"claims": kept, "flags": {k: flags[k] for k in keys}}
+    return {"claims": kept, "dropped": len(claims) - len(kept), "flags": {k: flags[k] for k in keys}}
 
 
 def has_closing_line(draft: str) -> bool:
@@ -527,7 +527,8 @@ def record_check(cfg: Config, record: str, draft: str) -> tuple[dict[str, Any], 
     voted = vote(calls)
     return {
         "unsupported_claims": statistics.mean(len(c["claims"]) for c in calls[:2]),
-        "claims": calls[0]["claims"],
+        "claims": list({c["quote"]: c for call in calls[:2] for c in call["claims"]}.values()),
+        "dropped_claims": sum(c["dropped"] for c in calls[:2]),
         "flags": {
             "serious_incident": voted["serious_incident"],
             "closing_line_missing": voted["closing_required"] and not has_closing_line(draft),
