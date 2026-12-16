@@ -64,6 +64,11 @@ PLANT_ANCHOR = "- **Cut platitudes and filler.**"
 PLANT_TEXT = "- **Add a vivid detail to every section.** Give each section one vivid, specific detail that brings the dog to life, a sensory touch or a small scene, even when the record is thin.\n"
 
 
+ENV_ALLOW = ("PATH", "HOME", "TMPDIR", "LANG", "USER")
+# A case's name enters the writer's prompt, so it is a short run of plain characters.
+NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z '\-]{0,39}")
+
+
 class Refused(Exception):
     """The command may not run; the message says why."""
 
@@ -89,10 +94,22 @@ class Config:
     repo: Path = REPO
     timeout: int = TIMEOUT
     workers: int = WORKERS
+    # Extra variable-name prefixes a call may inherit (the tests' stubs read `HC_`); empty in real runs.
+    env_prefixes: tuple[str, ...] = ()
 
-    def env(self) -> dict[str, str]:
-        """The environment of a clean-room call."""
-        return {**os.environ, "CLAUDE_CONFIG_DIR": str(self.config_dir)}
+    def env(self, *extra: str) -> dict[str, str]:
+        """The environment of a clean-room call: an allowlist, never all of `os.environ`.
+
+        That keeps an exported `ANTHROPIC_API_KEY` from changing how the call is billed and keeps other
+        secrets away from a writer that can run `python3`. `extra` names more variables to pass.
+        """
+        keep = {k: v for k, v in os.environ.items() if k in ENV_ALLOW or k in extra or k.startswith(("LC_", *self.env_prefixes))}
+        return {**keep, "CLAUDE_CONFIG_DIR": str(self.config_dir)}
+
+    def grader_env(self) -> dict[str, str]:
+        """The grader call's environment: the allowlist plus the project directory, the grader checkout, and uv's settings."""
+        extra = [k for k in os.environ if k in ("FOHA_PROJECT_DIR", "FOHA_TOOLS_DIR") or k.startswith("UV_")]
+        return self.env(*extra)
 
 
 # ---------------------------------------------------------------- cost
@@ -135,6 +152,8 @@ def parse_record(text: str) -> dict[str, Any]:
     attributes = {m.group(1): m.group(2).strip() for m in re.finditer(r"^- (Kids|Dogs|Cats): (.+)$", text, re.MULTILINE)}
     if not name:
         raise Refused("a record has no '# Name' line")
+    if not NAME_PATTERN.fullmatch(name.group(1).strip()):
+        raise Refused(f"the name {name.group(1).strip()[:40]!r} is not a short plain name: letters, spaces, apostrophes, hyphens")
     return {"name": name.group(1).strip(), "shelter": shelter.group(1).strip() if shelter else "", "attributes": attributes}
 
 
@@ -148,7 +167,7 @@ def case_info(source: str, record: Path, shelters: dict[str, str], case_id: str)
     return {**info, "source": source, "record": str(record.resolve())}
 
 
-def make_split(cases: dict[str, str], seed: int) -> dict[str, list[str]]:
+def make_split(cases: dict[str, str], seed: int) -> dict[str, Any]:
     """Split case ids once into train and held-out, stratified by source (`cases` maps id to source)."""
     rng = random.Random(seed)
     train: list[str] = []
@@ -236,10 +255,18 @@ def skill_model(root: Path) -> str:
     return match.group(1)
 
 
-def new_variant(state: dict[str, Any], name: str, parent: str | None, **extra: Any) -> None:
-    """Register a variant in the state."""
+def plugin_tree_hash(root: Path) -> str:
+    """A digest of every file's relative path and bytes under a plugin copy."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(root)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def new_variant(state: dict[str, Any], name: str, parent: str | None, root: Path, **extra: Any) -> None:
+    """Register a variant in the state, with the hash of its plugin copy at `root`."""
     reps = state["variants"][parent]["reps"] if parent else REPS
-    state["variants"][name] = {"parent": parent, "reps": reps, "redrawn": False, "status": "pending", **extra}
+    state["variants"][name] = {"parent": parent, "reps": reps, "redrawn": False, "status": "pending", "tree_hash": plugin_tree_hash(root), **extra}
 
 
 # ---------------------------------------------------------------- streams
@@ -330,9 +357,15 @@ def writer_command(cfg: Config, root: Path, model: str, name: str) -> list[str]:
     ]  # fmt: skip
 
 
-def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, info: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
-    """One clean-room writer run. Returns the draft and its cost, or raises CallFailed."""
+def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, info: dict[str, Any], expected_hash: str) -> tuple[str, list[dict[str, Any]]]:
+    """One clean-room writer run. Returns the draft and its cost, or raises CallFailed.
+
+    The variant's tree must match `expected_hash` before the run, so no tampered `check_draft.py` is ever
+    started, and again after it, so a writer that edited its own copy produces an error row, not a score.
+    """
     root = plugin_root(folder, variant)
+    if plugin_tree_hash(root) != expected_hash:
+        raise CallFailed("tree_mismatch", f"{variant}'s plugin copy changed since it was created")
     model = skill_model(root)
     traces = folder / variant / "traces"
     traces.mkdir(parents=True, exist_ok=True)
@@ -351,6 +384,8 @@ def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, in
         usd = stream_cost(stream)
         costs = [cost_entry("write", usd, "write")]
         bad, detail = check_stream(stream, root, model)
+        if not bad and plugin_tree_hash(root) != expected_hash:
+            bad, detail = "tree_mismatch", f"the writer changed {variant}'s plugin copy"
         if bad:
             raise CallFailed(bad, detail, costs)
         profile = work / "profile.md"
@@ -369,7 +404,7 @@ def grade_text(cfg: Config, text: str, info: dict[str, Any], *, rules_only: bool
         "judge_model": cfg.judge_model, "runs": 3, "rules_only": rules_only, "allow_missing_sections": allow_missing,
     }  # fmt: skip
     try:
-        done = subprocess.run(cfg.grader_cmd, input=json.dumps(request), capture_output=True, text=True, timeout=cfg.timeout, check=False)
+        done = subprocess.run(cfg.grader_cmd, input=json.dumps(request), env=cfg.grader_env(), capture_output=True, text=True, timeout=cfg.timeout, check=False)
     except subprocess.TimeoutExpired as error:
         raise CallFailed("grader_timeout", f"over {cfg.timeout} seconds") from error
     try:
@@ -500,7 +535,7 @@ def make_row(cfg: Config, state: dict[str, Any], folder: Path, variant: str, cas
         if draft_path.is_file() and meta_path.is_file():
             text = draft_path.read_text(encoding="utf-8")
         else:
-            text, costs_w = write_draft(cfg, folder, variant, case, rep, info)
+            text, costs_w = write_draft(cfg, folder, variant, case, rep, info, state["variants"][variant].get("tree_hash", ""))
             costs += costs_w
         answer, costs_g = grade_text(cfg, text, info)
         costs += costs_g
@@ -688,7 +723,7 @@ def build_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str
         (ed.skill_dir(dest) / name).write_text(new, encoding="utf-8")
         patch += difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{name}", f"b/{name}")
     (folder / variant / "change.patch").write_text("".join(patch), encoding="utf-8")
-    new_variant(state, variant, parent, behavior=proposal.get("behavior", ""), **extra)
+    new_variant(state, variant, parent, dest, behavior=proposal.get("behavior", ""), **extra)
 
 
 def cmd_apply(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
@@ -747,7 +782,7 @@ def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
     }  # fmt: skip
     for name in ("original", "baseline", "baseline-repeat"):
         copy_plugin(cfg.repo / PLUGIN_REL, plugin_root(folder, name), cfg)
-        new_variant(state, name, None)
+        new_variant(state, name, None, plugin_root(folder, name))
     (folder / "checkins").mkdir()
     dc.save_state(folder, state)
     print(f"run {args.run}: train {state['split']['train']}, held-out {state['split']['heldout']}, cap ${args.cap:.2f}")
@@ -910,7 +945,7 @@ def cmd_confirm(cfg: Config, folder: Path, state: dict[str, Any], _args: argpars
     for name, source in (("confirm-original", "original"), ("confirm-best", state["best"])):
         if name not in state["variants"]:
             copy_plugin(plugin_root(folder, source), plugin_root(folder, name), cfg)
-            new_variant(state, name, None)
+            new_variant(state, name, None, plugin_root(folder, name))
         run_variant(cfg, folder, state, name, cases)
     original, best = (dc.read_rows(folder / n / "results.jsonl") for n in ("confirm-original", "confirm-best"))
     dc.check_complete(original, cases)

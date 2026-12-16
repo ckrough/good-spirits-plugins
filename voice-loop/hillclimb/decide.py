@@ -350,7 +350,7 @@ def invented_detection(rows: list[dict[str, Any]]) -> dict[str, Any]:
 # ---------------------------------------------------------------- blind packets
 
 
-def build_packet(state: dict[str, Any], best_rows: list[dict[str, Any]], original_rows: list[dict[str, Any]], drafts: dict[str, dict[str, str]], round_number: int) -> dict[str, Any]:
+def build_packet(state: dict[str, Any], drafts: dict[str, dict[str, str]], round_number: int) -> dict[str, Any]:
     """Four blind pairs of draft 0, the current best against the original, in random order, with a key.
 
     `drafts` maps a variant name to {case: text}. Cases come from the held-out and fresh sets, which the
@@ -471,7 +471,7 @@ def cmd_packet(folder: Path, args: argparse.Namespace) -> int:
     drafts = {name: _drafts(folder, name) for name in {best, "baseline"}}
     every = {**state["cases"], **state.get("fresh_cases", {})}
     corpus_records = {case: Path(info["record"]).read_text(encoding="utf-8") for case, info in every.items()}
-    built = build_packet(state, _variant_rows(folder, best), _variant_rows(folder, "baseline"), drafts, args.round)
+    built = build_packet(state, drafts, args.round)
     out = folder / "checkins" / f"round-{args.round}"
     out.mkdir(parents=True, exist_ok=True)
     (out / "packet.md").write_text(packet_markdown(built["pairs"], corpus_records), encoding="utf-8")
