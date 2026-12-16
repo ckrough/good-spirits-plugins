@@ -43,7 +43,7 @@ python3 -m unittest discover -s tests
 Ran N tests in N.NNNs
 
 OK
-uvx ruff@0.17.5 check plugins scripts tests
+uvx ruff@0.17.5 check plugins scripts tests voice-loop/hillclimb
 All checks passed!
 ```
 

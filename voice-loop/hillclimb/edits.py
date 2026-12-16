@@ -6,6 +6,7 @@ Standard library only. A proposal is {"behavior": str, "replacements": [{"file",
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -37,8 +38,8 @@ PROTECTED_HEADINGS = (
     "When the filter and the record disagree, write what was seen and flag it",
 )
 PROTECTED_LINE_STARTS = (
-    "2. **Check the record for the five serious incidents**",  # Procedure step 2
-    "3. **Check the record once more for the five serious incidents**",  # Before you return, step 3
+    "2. **Check the record for the five serious incidents",  # Procedure step 2
+    "3. **Check the record once more for the five serious incidents",  # Before you return, step 3
 )
 # A template line holding one of these restates a protected rule.
 TEMPLATE_PHRASES = (
@@ -52,6 +53,14 @@ TEMPLATE_PHRASES = (
     "consultation",
     "describe the behavior behind",
 )
+
+
+ENV_ALLOW = ("PATH", "HOME", "TMPDIR", "LANG", "USER")
+
+
+def safe_env() -> dict[str, str]:
+    """The allowlisted environment for any subprocess that runs plugin code."""
+    return {k: v for k, v in os.environ.items() if k in ENV_ALLOW or k.startswith("LC_")}
 
 
 class EditRefused(Exception):
@@ -131,7 +140,7 @@ def run_checker(plugin_root: Path, card: str, scratch: Path) -> bool:
     draft = scratch / "example-card.md"
     draft.write_text(card, encoding="utf-8")
     script = skill_dir(plugin_root) / "scripts" / "check_draft.py"
-    done = subprocess.run([sys.executable, str(script), str(draft)], capture_output=True, text=True, check=False)
+    done = subprocess.run([sys.executable, str(script), str(draft)], capture_output=True, text=True, env=safe_env(), check=False)
     return done.returncode == 0
 
 
@@ -150,8 +159,11 @@ def apply_proposal(
     animal names and `sources` the texts of records and human profiles that new text may not copy.
     """
     reps = proposal.get("replacements")
-    if not reps:
+    if not reps or not isinstance(reps, list):
         raise EditRefused("the proposal has no replacements")
+    for item in reps:
+        if not isinstance(item, dict) or any(not isinstance(item.get(k), str) for k in ("file", "old", "new")) or item["old"] == item["new"]:
+            raise EditRefused("each replacement needs string file, old, and new, and new must differ from old")
     before = {f: (skill_dir(parent) / f).read_text(encoding="utf-8") for f in ALLOWED_FILES}
     after = dict(before)
     for item in reps:

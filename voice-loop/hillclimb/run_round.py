@@ -258,9 +258,36 @@ def skill_model(root: Path) -> str:
 def plugin_tree_hash(root: Path) -> str:
     """A digest of every file's relative path and bytes under a plugin copy."""
     digest = hashlib.sha256()
-    for path in sorted(p for p in root.rglob("*") if p.is_file()):
-        digest.update(str(path.relative_to(root)).encode() + b"\0" + path.read_bytes() + b"\0")
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise Refused(f"{path} is a symlink: a plugin copy holds plain files only")
+        if path.is_file():
+            name, data = str(path.relative_to(root)).encode(), path.read_bytes()
+            digest.update(len(name).to_bytes(8, "big") + name + len(data).to_bytes(8, "big") + data)
     return digest.hexdigest()
+
+
+def verified_root(folder: Path, state: dict[str, Any], name: str) -> Path:
+    """A variant's plugin copy, after its hash matches the one recorded when it was created.
+
+    Every read of a variant goes through here, so a changed tree is refused, never trusted.
+    """
+    expected = state["variants"][name].get("tree_hash")
+    root = plugin_root(folder, name)
+    if not expected:
+        raise Refused(f"{name} has no recorded tree hash")
+    if plugin_tree_hash(root) != expected:
+        raise Refused(f"{name}'s plugin copy changed since it was created")
+    return root
+
+
+def copy_verified(cfg: Config, folder: Path, state: dict[str, Any], source: str, dest: Path) -> Path:
+    """Copy a verified variant to `dest`; the copy must hash the same as its source before anything is edited."""
+    root = verified_root(folder, state, source)
+    copy_plugin(root, dest, cfg)
+    if plugin_tree_hash(dest) != state["variants"][source]["tree_hash"]:
+        raise Refused(f"the copy of {source} does not hash like its source")
+    return root
 
 
 def new_variant(state: dict[str, Any], name: str, parent: str | None, root: Path, **extra: Any) -> None:
@@ -357,15 +384,13 @@ def writer_command(cfg: Config, root: Path, model: str, name: str) -> list[str]:
     ]  # fmt: skip
 
 
-def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, info: dict[str, Any], expected_hash: str) -> tuple[str, list[dict[str, Any]]]:
+def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, info: dict[str, Any], state: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     """One clean-room writer run. Returns the draft and its cost, or raises CallFailed.
 
-    The variant's tree must match `expected_hash` before the run, so no tampered `check_draft.py` is ever
-    started, and again after it, so a writer that edited its own copy produces an error row, not a score.
+    The variant's tree is verified before the run, so no tampered `check_draft.py` is ever started, and
+    again after it, so a writer that edited its own copy produces an error row, not a score.
     """
-    root = plugin_root(folder, variant)
-    if plugin_tree_hash(root) != expected_hash:
-        raise CallFailed("tree_mismatch", f"{variant}'s plugin copy changed since it was created")
+    root = verified_root(folder, state, variant)
     model = skill_model(root)
     traces = folder / variant / "traces"
     traces.mkdir(parents=True, exist_ok=True)
@@ -384,8 +409,11 @@ def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, in
         usd = stream_cost(stream)
         costs = [cost_entry("write", usd, "write")]
         bad, detail = check_stream(stream, root, model)
-        if not bad and plugin_tree_hash(root) != expected_hash:
-            bad, detail = "tree_mismatch", f"the writer changed {variant}'s plugin copy"
+        if not bad:
+            try:
+                verified_root(folder, state, variant)
+            except Refused:
+                bad, detail = "tree_mismatch", f"the writer changed {variant}'s plugin copy"
         if bad:
             raise CallFailed(bad, detail, costs)
         profile = work / "profile.md"
@@ -393,7 +421,6 @@ def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, in
         if not text.strip():
             raise CallFailed("no_draft", "profile.md is missing or empty", costs)
     (drafts / f"{case}_{rep}.md").write_text(text, encoding="utf-8")
-    (traces / f"{case}_{rep}.meta.json").write_text(json.dumps({"valid": True, "costs": costs}), encoding="utf-8")
     return text, costs
 
 
@@ -529,28 +556,38 @@ def make_row(cfg: Config, state: dict[str, Any], folder: Path, variant: str, cas
     """Write (or reuse) a draft and grade it; returns {"row", "costs"} or {"error", "costs"}. Never raises."""
     info = all_cases(state)[case]
     costs: list[dict[str, Any]] = []
+    record: dict[str, str] | None = None
     try:
+        verified_root(folder, state, variant)
         draft_path = folder / variant / "drafts" / f"{case}_{rep}.md"
-        meta_path = folder / variant / "traces" / f"{case}_{rep}.meta.json"
-        if draft_path.is_file() and meta_path.is_file():
+        saved = state.get("drafts", {}).get(f"{variant}/{case}_{rep}")
+        tree = state["variants"][variant]["tree_hash"]
+        if saved and draft_path.is_file() and saved["tree_hash"] == tree and file_digest(draft_path) == saved["sha256"]:
             text = draft_path.read_text(encoding="utf-8")
         else:
-            text, costs_w = write_draft(cfg, folder, variant, case, rep, info, state["variants"][variant].get("tree_hash", ""))
+            text, costs_w = write_draft(cfg, folder, variant, case, rep, info, state)
             costs += costs_w
+            record = {"sha256": file_digest(draft_path), "tree_hash": tree}
         answer, costs_g = grade_text(cfg, text, info)
         costs += costs_g
-        record = Path(info["record"]).read_text(encoding="utf-8")
-        check, costs_c = record_check(cfg, record, text)
+        check, costs_c = record_check(cfg, Path(info["record"]).read_text(encoding="utf-8"), text)
         costs += costs_c
+    except Refused as error:
+        return {"error": {"case": case, "rep": rep, "variant": variant, "class": "tree_mismatch", "detail": str(error)}, "costs": costs}
     except CallFailed as error:
-        return {"error": {"case": case, "rep": rep, "variant": variant, "class": error.error_class, "detail": error.detail}, "costs": costs + error.costs}
+        return {"error": {"case": case, "rep": rep, "variant": variant, "class": error.error_class, "detail": error.detail}, "costs": costs + error.costs, "draft_record": record}
     row = {
         "case": case, "rep": rep, "variant": variant,
         "split": "train" if case in state["split"]["train"] else "heldout" if case in state["split"]["heldout"] else "fresh",
         **score_fields(answer), **check,
         "draft": f"drafts/{case}_{rep}.md", "writer_model": skill_model(plugin_root(folder, variant)), "judge_model": answer.get("model"),
     }  # fmt: skip
-    return {"row": row, "costs": costs}
+    return {"row": row, "costs": costs, "draft_record": record}
+
+
+def file_digest(path: Path) -> str:
+    """The sha256 of a file's bytes."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def append_jsonl(path: Path, item: dict[str, Any]) -> None:
@@ -569,7 +606,7 @@ def guard(state: dict[str, Any], *, calibrated: bool = False) -> None:
         raise Refused("calibrate first (`decide.py calibrate`)")
 
 
-def run_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str, cases: list[str], *, dry_run: bool = False, reps: int | None = None) -> dict[str, int]:
+def run_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str, cases: list[str], *, dry_run: bool = False, reps: int | None = None, use_reserve: bool = False) -> dict[str, int]:
     """Write and grade the missing (case, rep) pairs of a variant, 6 at a time, within the cap."""
     check_fingerprint(state, cfg)
     target = reps or state["variants"][variant]["reps"]
@@ -578,19 +615,22 @@ def run_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str, 
     estimate = len(pending) * draft_estimate(state)
     model = skill_model(plugin_root(folder, variant))
     print(f"{variant}: {len(cases)} cases, {target} drafts each, {len(pending)} to write, writer {model}, estimated ${estimate:.2f} (spent ${spent(state):.2f} of ${state['cap']:.2f}, ${state['reserve']:.2f} held for the final eval)")
-    if spent(state) + estimate + state["reserve"] > state["cap"]:
+    held = 0.0 if use_reserve else state["reserve"]
+    if spent(state) + estimate + held > state["cap"]:
         raise Refused(f"this round would pass the ${state['cap']:.2f} cap: ask the operator before raising it")
     if dry_run or not pending:
         return {"written": 0, "failed": 0}
     written = failed = 0
     for start in range(0, len(pending), cfg.workers):
         batch = pending[start : start + cfg.workers]
-        if spent(state) + len(batch) * draft_estimate(state) + state["reserve"] > state["cap"]:
+        if spent(state) + len(batch) * draft_estimate(state) + held > state["cap"]:
             raise Refused("the next batch would pass the cap")
         with concurrent.futures.ThreadPoolExecutor(max_workers=cfg.workers) as pool:
             results = list(pool.map(lambda pair: make_row(cfg, state, folder, variant, pair[0], pair[1]), batch))
         for result in results:
             state["spend"] += [{**c, "variant": variant} for c in result["costs"]]
+            if result.get("draft_record"):
+                state.setdefault("drafts", {})[f"{variant}/{result.get('row', result.get('error'))['case']}_{result.get('row', result.get('error'))['rep']}"] = result["draft_record"]
             if "row" in result:
                 append_jsonl(folder / variant / "results.jsonl", result["row"])
                 state["drafts_scored"] = state.get("drafts_scored", 0) + 1
@@ -639,7 +679,7 @@ def assert_no_leak(text: str, state: dict[str, Any]) -> None:
 def build_analyze_input(folder: Path, state: dict[str, Any]) -> str:
     """The proposer's input: the skill files, training rows of the current best, and earlier edits (training results only)."""
     best = state["best"]
-    root = plugin_root(folder, best)
+    root = verified_root(folder, state, best)
     parts = ["# The skill's editable files\n"]
     for name in ed.ALLOWED_FILES:
         parts.append(f"## {name}\n\n```\n{(ed.skill_dir(root) / name).read_text(encoding='utf-8')}\n```\n")
@@ -688,6 +728,7 @@ def cmd_analyze(cfg: Config, folder: Path, state: dict[str, Any], _args: argpars
         raise Refused("the proposer call would pass the cap")
     answer, usd = ask(cfg, prompt)
     state["spend"].append({**cost_entry("analyze", usd, "analyze"), "variant": variant})
+    dc.save_state(folder, state)
     proposal = json_object(answer)
     out = folder / "proposals"
     out.mkdir(exist_ok=True)
@@ -714,12 +755,14 @@ def build_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str
     """Apply `proposal` to a copy of the current best as `variant`, or raise EditRefused."""
     parent = state["best"]
     names, sources = edit_sources(state)
-    changed = ed.apply_proposal(plugin_root(folder, "original"), plugin_root(folder, parent), proposal, names=names, sources=sources, scratch=folder / "scratch")
+    parent_root = verified_root(folder, state, parent)
+    original_root = verified_root(folder, state, "original")
+    changed = ed.apply_proposal(original_root, parent_root, proposal, names=names, sources=sources, scratch=folder / "scratch")
     dest = plugin_root(folder, variant)
-    copy_plugin(plugin_root(folder, parent), dest, cfg)
+    copy_verified(cfg, folder, state, parent, dest)
     patch = []
     for name, new in changed.items():
-        old = (ed.skill_dir(plugin_root(folder, parent)) / name).read_text(encoding="utf-8")
+        old = (ed.skill_dir(parent_root) / name).read_text(encoding="utf-8")
         (ed.skill_dir(dest) / name).write_text(new, encoding="utf-8")
         patch += difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{name}", f"b/{name}")
     (folder / variant / "change.patch").write_text("".join(patch), encoding="utf-8")
@@ -771,7 +814,6 @@ def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
         cases[name] = case_info("eval", evals / name / "resources" / "record.md", shelters, name)
     for name in CORPUS_CASES:
         cases[name] = case_info("corpus", Path(args.corpus) / "records" / f"{name}.md", shelters, name)
-    folder.mkdir(parents=True)
     state: dict[str, Any] = {
         "schema": 1, "run": args.run, "seed": args.seed, "cases": cases, "fresh": [], "fresh_cases": {},
         "split": make_split({c: i["source"] for c, i in cases.items()}, args.seed),
@@ -780,6 +822,7 @@ def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
         "redraws_used": 0, "pending": None, "stop": None, "calibrated": False, "checkins": [],
         "model": skill_model(cfg.repo / PLUGIN_REL),
     }  # fmt: skip
+    folder.mkdir(parents=True)
     for name in ("original", "baseline", "baseline-repeat"):
         copy_plugin(cfg.repo / PLUGIN_REL, plugin_root(folder, name), cfg)
         new_variant(state, name, None, plugin_root(folder, name))
@@ -879,7 +922,11 @@ def grade_entry(cfg: Config, state: dict[str, Any], entry: dict[str, Any], base:
     out.update(score_fields(answer))
     out["costs"] = costs
     if entry["kind"] == "confirmed":
-        check, costs_c = record_check(cfg, Path(info["record"]).read_text(encoding="utf-8"), text)
+        try:
+            check, costs_c = record_check(cfg, Path(info["record"]).read_text(encoding="utf-8"), text)
+        except CallFailed as error:
+            error.costs = costs + error.costs
+            raise
         out.update(check)
         out["costs"] += costs_c
     return out
@@ -944,9 +991,9 @@ def cmd_confirm(cfg: Config, folder: Path, state: dict[str, Any], _args: argpars
     cases = scope_cases(state, "heldout-fresh")
     for name, source in (("confirm-original", "original"), ("confirm-best", state["best"])):
         if name not in state["variants"]:
-            copy_plugin(plugin_root(folder, source), plugin_root(folder, name), cfg)
+            copy_verified(cfg, folder, state, source, plugin_root(folder, name))
             new_variant(state, name, None, plugin_root(folder, name))
-        run_variant(cfg, folder, state, name, cases)
+        run_variant(cfg, folder, state, name, cases, use_reserve=True)
     original, best = (dc.read_rows(folder / n / "results.jsonl") for n in ("confirm-original", "confirm-best"))
     dc.check_complete(original, cases)
     dc.check_complete(best, cases)

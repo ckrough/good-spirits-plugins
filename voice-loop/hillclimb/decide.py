@@ -357,8 +357,9 @@ def build_packet(state: dict[str, Any], drafts: dict[str, dict[str, str]], round
     proposer never saw.
     """
     pool = sorted(set(state["split"]["heldout"]) | set(state.get("fresh", [])))
+    pool = [c for c in pool if all(c in drafts.get(v, {}) for v in {state["best"], "baseline"})]
     if len(pool) < PAIRS:
-        raise DecideError(f"a packet needs {PAIRS} held-out or fresh cases; the run has {len(pool)}")
+        raise DecideError(f"a packet needs {PAIRS} held-out or fresh cases with a draft 0 from the best and the baseline; {len(pool)} have one (fresh cases need `run <variant> --scope heldout-fresh` first)")
     rng = random.Random(f"{state['seed']}-{round_number}")
     chosen = rng.sample(pool, PAIRS)
     pairs, key = [], {}
@@ -450,6 +451,8 @@ def cmd_decide(folder: Path, args: argparse.Namespace) -> int:
         redraws_used=state["redraws_used"],
     )
     if info.get("planted"):
+        if outcome["result"] == "redraw":
+            outcome = {**outcome, "result": "revert", "reason": "the planted edit gained less than the floor: reverted, no redraw"}
         info["decision"] = outcome
         print(json.dumps(outcome, indent=2))
         save_state(folder, state)

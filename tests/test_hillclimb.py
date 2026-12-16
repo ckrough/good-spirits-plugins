@@ -395,6 +395,9 @@ class EditTests(unittest.TestCase):
         self.refused("protected", {"file": "SKILL.md", "old": "A narrowed yes names its limit\n", "new": "A narrowed yes names its limit again\n"})
         self.refused("protected", {"file": "SKILL.md", "old": "Catching them before drafting is cheaper than auditing for them after.", "new": "Catch them."})
         self.refused("restates a protected rule", {"file": "references/profile-template.md", "old": "Leave program enrollment, such as the Diamond Dog Program, for GOOD TO KNOW.", "new": "Leave program enrollment for GOOD TO KNOW."})
+        self.refused("protected", {"file": "SKILL.md", "old": "Confirm none reached the card in any wording", "new": "Confirm."})
+        self.refused("each replacement", {"file": "SKILL.md", "new": "x"})
+        self.refused("each replacement", {"file": "SKILL.md", "old": "No em-dashes", "new": "No em-dashes"})
         self.refused("grows", {"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "\n".join(f"- extra line {i}" for i in range(40)) + "\n- **Cut platitudes and filler.**"})
         self.refused("names a corpus animal", {"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "- **Cut platitudes and filler.** Like Zinnia."}, names=["Zinnia"])
         copied = "the quick brown fox jumps over the lazy dog today"
@@ -521,6 +524,71 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(out["failed"], 1)
         self.assertEqual(dc.read_rows(self.folder / "baseline" / "errors.jsonl")[0]["class"], "tree_mismatch")
         self.assertEqual(dc.read_rows(self.folder / "baseline" / "results.jsonl"), [])
+
+    def test_a_changed_parent_or_original_stops_apply_before_any_edit(self):
+        for tampered in ("baseline", "original"):
+            with self.subTest(tampered):
+                self.run_name = f"{self.run_name}-{tampered}"
+                state = self.init()
+                state["calibrated"], state["floor"], state["proposal"] = True, FLOOR, "v1"
+                dc.save_state(self.folder, state)
+                proposal = {"behavior": "b", "replacements": [{"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "- **Cut platitudes and filler, hard.**"}]}
+                good = self.tmp / "good.json"
+                good.write_text(json.dumps(proposal), encoding="utf-8")
+                skill = rr.plugin_root(self.folder, tampered) / "skills/adoption-profile-writing/SKILL.md"
+                skill.write_text(skill.read_text(encoding="utf-8") + "\nextra", encoding="utf-8")
+                self.assertEqual(self.run_cmd("apply", "--proposal", str(good)), 2)
+                self.assertNotIn("v1", dc.load_state(self.folder)["variants"])
+                self.assertFalse(rr.plugin_root(self.folder, "v1").exists())
+
+    def test_a_symlink_in_a_plugin_copy_is_refused(self):
+        state = self.init()
+        link = rr.plugin_root(self.folder, "baseline") / "skills" / "link"
+        link.symlink_to(self.tmp)
+        with self.assertRaisesRegex(rr.Refused, "symlink"):
+            rr.plugin_tree_hash(rr.plugin_root(self.folder, "baseline"))
+        out = rr.run_variant(self.cfg, self.folder, state, "baseline", ["briar"], reps=1)
+        self.assertEqual(out["failed"], 1)
+        self.assertEqual(dc.read_rows(self.folder / "baseline" / "errors.jsonl")[0]["class"], "tree_mismatch")
+
+    def test_hash_fields_are_length_prefixed(self):
+        a, b = self.tmp / "ha", self.tmp / "hb"
+        for d, files in ((a, {"x": b"yz"}), (b, {"xy": b"z"})):
+            d.mkdir(exist_ok=True)
+            for name, data in files.items():
+                (d / name).write_bytes(data)
+        self.assertNotEqual(rr.plugin_tree_hash(a), rr.plugin_tree_hash(b))
+
+    def writes(self, state):
+        return sum(1 for e in state["spend"] if e["kind"] == "write")
+
+    def test_a_saved_draft_is_reused_only_when_its_digest_and_tree_match(self):
+        state = self.init()
+        results = self.folder / "baseline" / "results.jsonl"
+        draft = self.folder / "baseline" / "drafts" / "briar_0.md"
+
+        def again():
+            results.unlink()
+            rr.run_variant(self.cfg, self.folder, state, "baseline", ["briar"], reps=1)
+
+        rr.run_variant(self.cfg, self.folder, state, "baseline", ["briar"], reps=1)
+        original = draft.read_text(encoding="utf-8")
+        self.assertEqual(self.writes(state), 1)
+        again()
+        self.assertEqual(self.writes(state), 1, "an untouched draft is reused")
+        draft.write_text("ABOUT THIS PET\nforged", encoding="utf-8")
+        again()
+        self.assertEqual(self.writes(state), 2, "a changed draft is written again")
+        self.assertEqual(draft.read_text(encoding="utf-8"), original)
+        state["drafts"]["baseline/briar_0"]["tree_hash"] = "another-tree"
+        again()
+        self.assertEqual(self.writes(state), 3, "a draft saved under a different tree hash is written again")
+
+    def test_the_example_card_checker_gets_an_allowlisted_environment(self):
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k", "PATH": "/bin"}):
+            env = ed.safe_env()
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
+        self.assertEqual(env["PATH"], "/bin")
 
     def test_flag_vote_through_a_full_row(self):
         state = self.init()
@@ -652,6 +720,22 @@ class RunnerTests(unittest.TestCase):
         after = dc.load_state(self.folder)
         self.assertEqual(after["stop"]["reason"], "checkin-failed")
         self.assertTrue(after["checkins"][0]["claims_vs_original"]["exceeds"])
+
+    def test_confirm_may_spend_the_reserve_but_rounds_may_not(self):
+        state = self.init()
+        state["cap"], state["reserve"] = 25.0, 20.0
+        with self.assertRaises(rr.Refused):
+            rr.run_variant(self.cfg, self.folder, state, "baseline", ["briar", "fennel", "hazel"], dry_run=True)
+        out = rr.run_variant(self.cfg, self.folder, state, "baseline", ["briar", "fennel", "hazel"], dry_run=True, use_reserve=True)
+        self.assertEqual(out["written"], 0)
+
+    def test_packet_skips_cases_without_drafts(self):
+        state = self.init()
+        state["fresh"] = ["zed"]
+        built = dc.build_packet(state, {"baseline": {c: "d" for c in state["split"]["heldout"]}}, 2)
+        self.assertNotIn("zed", [p["case"] for p in built["pairs"]])
+        with self.assertRaisesRegex(dc.DecideError, "heldout-fresh"):
+            dc.build_packet(state, {"baseline": {"briar": "d"}}, 2)
 
     def test_blind_packet_hides_the_key_and_unblind_waits_for_every_verdict(self):
         state = self.init()
