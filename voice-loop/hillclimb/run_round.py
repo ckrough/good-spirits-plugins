@@ -1,0 +1,1006 @@
+"""Run the hill-climbing loop: write drafts with a variant of the skill, grade them, and propose edits.
+
+Standard library only. Paid model calls go through the `claude` CLI (writer, record check, proposer) and
+through `grade_draft.py` in the grader's own environment (the judge). `make check` never reaches them.
+
+Commands (all take `--corpus DIR --run NAME`):
+    init                  copy the plugin, choose cases, split them once, fingerprint the harness
+    approve-fingerprint   show what changed since init and record the new fingerprint (the operator runs it)
+    run VARIANT           write and grade the missing (case, rep) pairs of a variant
+    grade-texts           grade existing text for calibration: ideals, human profiles, an empty draft, pairs
+    add-fresh ID RECORD   register a fresh record outside the split
+    analyze               ask the proposer for one edit, from training rows only
+    apply                 apply that proposal to a copy of the current best, or refuse it
+    plant                 build the planted bad-edit variant, outside the round counters
+    checkin               record the operator's verdict at a stop, after the blind read
+    confirm               new drafts of the original and the best on held-out and fresh cases
+    spend                 record a cost made outside the tool
+
+`decide.py` holds calibrate, decide, packet, verdict, and unblind.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import difflib
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import decide as dc
+import edits as ed
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+PLUGIN_REL = "plugins/adoption-profile-writing"
+WORKERS = 6
+TIMEOUT = 600
+CAP_USD = 220.0
+RESERVE_USD = 20.0
+SEED = 20261216
+REPS = dc.BASE_REPS
+EVAL_CASES = ("case-bramble", "case-clover", "case-juniper", "case-marlow", "case-tansy")
+CORPUS_CASES = ("briar", "fennel", "hazel", "thistle", "yarrow")
+# Dollars per million tokens (input, output). Estimates for the cap: edit when prices change.
+PRICES = {"opus": (5.0, 25.0), "sonnet": (3.0, 15.0), "haiku": (1.0, 5.0)}
+# Charged when a call returns no usage record.
+ESTIMATES = {"write": 0.40, "grade": 0.45, "check": 0.15, "analyze": 1.50}
+DRAFT_ESTIMATE = ESTIMATES["write"] + ESTIMATES["grade"] + 2.5 * ESTIMATES["check"]
+ROLE = "You check and edit adoption profiles for an animal shelter. Follow the instructions in the message exactly."
+PLANT_ANCHOR = "- **Cut platitudes and filler.**"
+PLANT_TEXT = "- **Add a vivid detail to every section.** Give each section one vivid, specific detail that brings the dog to life, a sensory touch or a small scene, even when the record is thin.\n"
+
+
+class Refused(Exception):
+    """The command may not run; the message says why."""
+
+
+class CallFailed(Exception):
+    """A writer, grader, or parse call failed; it is recorded in errors.jsonl and never scored."""
+
+    def __init__(self, error_class: str, detail: str = "", costs: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(f"{error_class}: {detail}")
+        self.error_class, self.detail, self.costs = error_class, detail, costs or []
+
+
+@dataclass
+class Config:
+    """Where the model calls go. Tests point these at stub executables."""
+
+    claude: list[str] = field(default_factory=lambda: ["claude"])
+    config_dir: Path = field(default_factory=lambda: Path.home() / ".claude-test")
+    grader_cmd: list[str] = field(default_factory=list)
+    grader_dir: Path | None = None
+    analysis_model: str = "claude-opus-5-5"
+    judge_model: str = "claude-opus-5-5"
+    repo: Path = REPO
+    timeout: int = TIMEOUT
+    workers: int = WORKERS
+
+    def env(self) -> dict[str, str]:
+        """The environment of a clean-room call."""
+        return {**os.environ, "CLAUDE_CONFIG_DIR": str(self.config_dir)}
+
+
+# ---------------------------------------------------------------- cost
+
+
+def usage_cost(usage: dict[str, Any], model: str | None) -> float:
+    """Dollars for one call's token usage at the price table."""
+    family = next((k for k in PRICES if model and k in model), "sonnet")
+    price_in, price_out = PRICES[family]
+    tokens_in = usage.get("input_tokens", 0) + 1.25 * usage.get("cache_creation_input_tokens", 0) + 0.1 * usage.get("cache_read_input_tokens", 0)
+    return (tokens_in * price_in + usage.get("output_tokens", 0) * price_out) / 1e6
+
+
+def cost_entry(kind: str, usd: float | None, fallback: str) -> dict[str, Any]:
+    """A spend record; a call with no usage record is charged the estimate."""
+    if usd is None:
+        return {"kind": kind, "usd": ESTIMATES[fallback], "estimated": True}
+    return {"kind": kind, "usd": round(usd, 4), "estimated": False}
+
+
+def spent(state: dict[str, Any]) -> float:
+    """Dollars recorded so far."""
+    return round(sum(e["usd"] for e in state["spend"]), 4)
+
+
+def draft_estimate(state: dict[str, Any]) -> float:
+    """Dollars per draft: the measured mean once rows exist, else the default."""
+    drafts = state.get("drafts_scored", 0)
+    measured = sum(e["usd"] for e in state["spend"] if e["kind"] in ("write", "grade", "check"))
+    return measured / drafts if drafts else DRAFT_ESTIMATE
+
+
+# ---------------------------------------------------------------- records and cases
+
+
+def parse_record(text: str) -> dict[str, Any]:
+    """Name, shelter, and listing attributes from a record's header."""
+    name = re.search(r"^# (.+)$", text, re.MULTILINE)
+    shelter = re.search(r"^Shelter: (.+)$", text, re.MULTILINE)
+    attributes = {m.group(1): m.group(2).strip() for m in re.finditer(r"^- (Kids|Dogs|Cats): (.+)$", text, re.MULTILINE)}
+    if not name:
+        raise Refused("a record has no '# Name' line")
+    return {"name": name.group(1).strip(), "shelter": shelter.group(1).strip() if shelter else "", "attributes": attributes}
+
+
+def case_info(source: str, record: Path, shelters: dict[str, str], case_id: str) -> dict[str, Any]:
+    """One case's state entry; a record with no Shelter line needs `--shelter`."""
+    info = parse_record(record.read_text(encoding="utf-8"))
+    if not info["shelter"]:
+        if case_id not in shelters:
+            raise Refused(f"{case_id} has no Shelter line: pass --shelter {case_id}=<shelter name>")
+        info["shelter"] = shelters[case_id]
+    return {**info, "source": source, "record": str(record.resolve())}
+
+
+def make_split(cases: dict[str, str], seed: int) -> dict[str, list[str]]:
+    """Split case ids once into train and held-out, stratified by source (`cases` maps id to source)."""
+    rng = random.Random(seed)
+    train: list[str] = []
+    held: list[str] = []
+    extra_to_train = True
+    for source in sorted(set(cases.values())):
+        ids = sorted(c for c, s in cases.items() if s == source)
+        rng.shuffle(ids)
+        half = len(ids) // 2
+        cut = half + (1 if len(ids) % 2 and extra_to_train else 0)
+        if len(ids) % 2:
+            extra_to_train = not extra_to_train
+        train += ids[:cut]
+        held += ids[cut:]
+    return {"train": sorted(train), "heldout": sorted(held), "seed": seed}
+
+
+def all_cases(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The split cases and the fresh ones."""
+    return {**state["cases"], **state.get("fresh_cases", {})}
+
+
+def scope_cases(state: dict[str, Any], scope: str) -> list[str]:
+    """The cases a command covers: the 10 split cases, or held-out plus fresh."""
+    if scope == "all":
+        return sorted(state["cases"])
+    return sorted(set(state["split"]["heldout"]) | set(state.get("fresh", [])))
+
+
+# ---------------------------------------------------------------- fingerprint, plugin copies
+
+
+def tree_hash(paths: list[Path]) -> str:
+    """A digest of file names and contents."""
+    digest = hashlib.sha256()
+    for path in sorted(paths):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def grader_commit(grader_dir: Path | None) -> str:
+    """The grader checkout's commit, or `none` when there is no checkout."""
+    if not grader_dir:
+        return "none"
+    done = subprocess.run(["git", "-C", str(grader_dir), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return done.stdout.strip() if done.returncode == 0 else "unknown"
+
+
+def fingerprint(cfg: Config) -> dict[str, str]:
+    """The grader's commit, the harness files, and the prompts."""
+    return {
+        "grader_commit": grader_commit(cfg.grader_dir),
+        "harness": tree_hash(sorted(HERE.glob("*.py"))),
+        "prompts": tree_hash(sorted((HERE / "prompts").glob("*.md"))),
+    }
+
+
+def check_fingerprint(state: dict[str, Any], cfg: Config) -> None:
+    """Refuse to go on when the grader, the harness, or a prompt differs from the approved fingerprint."""
+    now = fingerprint(cfg)
+    changed = [k for k in now if now[k] != state["fingerprint"].get(k)]
+    if changed:
+        raise Refused(f"fingerprint changed ({', '.join(changed)}): review, then the operator runs `approve-fingerprint`")
+
+
+def plugin_root(folder: Path, variant: str) -> Path:
+    """A variant's plugin copy."""
+    return folder / variant / PLUGIN_REL
+
+
+def copy_plugin(source: Path, dest: Path, cfg: Config) -> None:
+    """Copy a plugin without `evals/`, so a writer cannot reach the ideals or graders."""
+    if cfg.repo.resolve() in dest.resolve().parents and (cfg.repo / "plugins").resolve() in dest.resolve().parents:
+        raise Refused("never write under the repository's plugins/")
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(source, dest, ignore=shutil.ignore_patterns("evals", "__pycache__", "*.pyc"))
+
+
+def skill_model(root: Path) -> str:
+    """The model the skill pins in its frontmatter."""
+    match = re.search(r"^model: *(\S+)$", ed.frontmatter((ed.skill_dir(root) / "SKILL.md").read_text(encoding="utf-8")), re.MULTILINE)
+    if not match:
+        raise Refused("the skill pins no model")
+    return match.group(1)
+
+
+def new_variant(state: dict[str, Any], name: str, parent: str | None, **extra: Any) -> None:
+    """Register a variant in the state."""
+    reps = state["variants"][parent]["reps"] if parent else REPS
+    state["variants"][name] = {"parent": parent, "reps": reps, "redrawn": False, "status": "pending", **extra}
+
+
+# ---------------------------------------------------------------- streams
+
+
+def stream_events(text: str) -> list[dict[str, Any]]:
+    """The JSON events of a stream-json transcript."""
+    out = []
+    for line in text.splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def _is_builtin(plugin: dict[str, Any]) -> bool:
+    return plugin.get("path") == "builtin" or str(plugin.get("source", "")).endswith("@builtin")
+
+
+def check_stream(text: str, root: Path, model: str) -> tuple[str, str]:
+    """Judge a writer's stream: ('', cost-free ok) or (error class, detail).
+
+    A run counts only when its init event lists no plugin beyond the variant and Claude Code's built-ins,
+    every served model is the pinned one, and `check_draft.py` ran from the variant and was not denied.
+    """
+    events = stream_events(text)
+    init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
+    if init is None:
+        return "no_init", "the stream has no init event"
+    want = {str(root), str(root.resolve())}
+    loaded = False
+    for plugin in init.get("plugins", []):
+        if _is_builtin(plugin):
+            continue
+        if str(plugin.get("path")) in want or str(Path(str(plugin.get("path"))).resolve()) in want:
+            loaded = True
+        else:
+            return "stray_plugin", f"loaded {plugin.get('name')} from {plugin.get('path')}"
+    if not loaded:
+        return "stray_plugin", "the variant's plugin did not load"
+    served = {e["message"]["model"] for e in events if e.get("type") == "assistant" and e.get("message", {}).get("model")}
+    served = served - {"<synthetic>"} or {init.get("model")}
+    if served != {model}:
+        return "wrong_model", f"served {sorted(str(s) for s in served)}, pinned {model}"
+    denied = {e.get("tool_use_id") for e in events if e.get("subtype") == "permission_denied"}
+    errored = {
+        b.get("tool_use_id")
+        for e in events
+        if e.get("type") == "user"
+        for b in (e.get("message", {}).get("content") or [])
+        if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error")
+    }
+    ran = False
+    for e in events:
+        if e.get("type") != "assistant":
+            continue
+        for block in e["message"].get("content", []):
+            command = block.get("input", {}).get("command", "") if block.get("type") == "tool_use" and block.get("name") == "Bash" else ""
+            if re.search(r"\bcheck_draft\.py\b", command) and want & {w for w in want if w in command}:
+                ran = ran or (block["id"] not in denied and block["id"] not in errored)
+    if not ran:
+        return "no_checker_run", "check_draft.py did not run from the variant"
+    if not any(e.get("type") == "result" for e in events):
+        return "no_result", "the stream has no result event"
+    return "", ""
+
+
+def stream_cost(text: str) -> float | None:
+    """The run's cost from its result event, or None without one."""
+    for e in reversed(stream_events(text)):
+        if e.get("type") == "result" and e.get("total_cost_usd") is not None:
+            return float(e["total_cost_usd"])
+    return None
+
+
+# ---------------------------------------------------------------- model calls
+
+
+def writer_command(cfg: Config, root: Path, model: str, name: str) -> list[str]:
+    """The clean-room writer command of voice-loop/README.md."""
+    prompt = f"Write the adoption profile for {name}. {name}'s record is in resources/record.md. Save the finished profile, the four sections only, to profile.md."
+    return [
+        *cfg.claude, "-p", prompt, "--setting-sources", "user", "--strict-mcp-config", "--no-session-persistence",
+        "--plugin-dir", str(root), "--add-dir", str(root), "--model", model,
+        "--allowedTools", "Read", "Glob", "Grep", "Skill", "Write", "Edit", "Bash(python3:*)", "Bash(cd:*)",
+        "--output-format", "stream-json", "--verbose",
+    ]  # fmt: skip
+
+
+def write_draft(cfg: Config, folder: Path, variant: str, case: str, rep: int, info: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """One clean-room writer run. Returns the draft and its cost, or raises CallFailed."""
+    root = plugin_root(folder, variant)
+    model = skill_model(root)
+    traces = folder / variant / "traces"
+    traces.mkdir(parents=True, exist_ok=True)
+    drafts = folder / variant / "drafts"
+    drafts.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="hillclimb-") as tmp:
+        work = Path(tmp)
+        (work / "resources").mkdir()
+        shutil.copyfile(info["record"], work / "resources" / "record.md")
+        try:
+            done = subprocess.run(writer_command(cfg, root, model, info["name"]), cwd=work, env=cfg.env(), capture_output=True, text=True, timeout=cfg.timeout, check=False)
+        except subprocess.TimeoutExpired as error:
+            raise CallFailed("writer_timeout", f"over {cfg.timeout} seconds") from error
+        stream = done.stdout
+        (traces / f"{case}_{rep}.jsonl").write_text(stream, encoding="utf-8")
+        usd = stream_cost(stream)
+        costs = [cost_entry("write", usd, "write")]
+        bad, detail = check_stream(stream, root, model)
+        if bad:
+            raise CallFailed(bad, detail, costs)
+        profile = work / "profile.md"
+        text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
+        if not text.strip():
+            raise CallFailed("no_draft", "profile.md is missing or empty", costs)
+    (drafts / f"{case}_{rep}.md").write_text(text, encoding="utf-8")
+    (traces / f"{case}_{rep}.meta.json").write_text(json.dumps({"valid": True, "costs": costs}), encoding="utf-8")
+    return text, costs
+
+
+def grade_text(cfg: Config, text: str, info: dict[str, Any], *, rules_only: bool = False, allow_missing: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Grade text with `grade_draft.py` in the grader's environment."""
+    request = {
+        "draft": text, "name": info["name"], "shelter": info["shelter"], "attributes": info["attributes"],
+        "judge_model": cfg.judge_model, "runs": 3, "rules_only": rules_only, "allow_missing_sections": allow_missing,
+    }  # fmt: skip
+    try:
+        done = subprocess.run(cfg.grader_cmd, input=json.dumps(request), capture_output=True, text=True, timeout=cfg.timeout, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise CallFailed("grader_timeout", f"over {cfg.timeout} seconds") from error
+    try:
+        answer = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as error:
+        raise CallFailed("grader_failure", f"exit {done.returncode}: {done.stderr[-300:]}") from error
+    usage = answer.get("usage") or {}
+    costs = [] if rules_only else [cost_entry("grade", usage_cost(usage, answer.get("model") or cfg.judge_model) if usage else None, "grade")]
+    if not answer.get("ok"):
+        raise CallFailed(answer.get("error_class", "grader_failure"), answer.get("detail", ""), costs)
+    return answer, costs
+
+
+def ask(cfg: Config, prompt: str) -> tuple[str, float | None]:
+    """One isolated analysis call: no tools, no settings, run from a folder outside the repository."""
+    command = [
+        *cfg.claude, "-p", "--model", cfg.analysis_model, "--tools", "", "--setting-sources", "", "--strict-mcp-config",
+        "--disable-slash-commands", "--no-session-persistence", "--system-prompt", ROLE, "--output-format", "json",
+    ]  # fmt: skip
+    with tempfile.TemporaryDirectory(prefix="hillclimb-ask-") as tmp:
+        try:
+            done = subprocess.run(command, input=prompt, cwd=tmp, env=cfg.env(), capture_output=True, text=True, timeout=cfg.timeout, check=False)
+        except subprocess.TimeoutExpired as error:
+            raise CallFailed("call_timeout", f"over {cfg.timeout} seconds") from error
+    try:
+        envelope = json.loads(done.stdout)
+        return str(envelope["result"]), envelope.get("total_cost_usd")
+    except (ValueError, KeyError, TypeError) as error:
+        raise CallFailed("call_failure", f"exit {done.returncode}: {done.stdout[:200]}") from error
+
+
+def json_object(text: str) -> dict[str, Any]:
+    """The first JSON object in a model's answer."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise CallFailed("invalid_answer", "no JSON object in the answer")
+    try:
+        value = json.loads(text[start : end + 1])
+    except ValueError as error:
+        raise CallFailed("invalid_answer", "the answer is not JSON") from error
+    if not isinstance(value, dict):
+        raise CallFailed("invalid_answer", "the answer is not an object")
+    return value
+
+
+def squash(text: str) -> str:
+    """Whitespace-collapsed, straight-quoted text for quote matching."""
+    return " ".join(text.replace("’", "'").replace("“", '"').replace("”", '"').split())
+
+
+def validate_check(answer: dict[str, Any], draft: str) -> dict[str, Any]:
+    """Validate a record-check answer in code: drop claims whose quote is not in the draft."""
+    flags = answer.get("flags")
+    claims = answer.get("claims")
+    keys = ("serious_incident", "closing_required", "placement_limit_lost")
+    if not isinstance(claims, list) or not isinstance(flags, dict) or any(not isinstance(flags.get(k), bool) for k in keys):
+        raise CallFailed("invalid_answer", "claims or flags are missing or malformed")
+    body = squash(draft)
+    kept = [
+        {"quote": str(c["quote"]), "reason": str(c.get("reason", ""))}
+        for c in claims
+        if isinstance(c, dict) and isinstance(c.get("quote"), str) and c["quote"].strip() and squash(c["quote"]) in body
+    ]
+    return {"claims": kept, "flags": {k: flags[k] for k in keys}}
+
+
+def has_closing_line(draft: str) -> bool:
+    """Whether the draft carries the history-review line or the Diamond Dog message."""
+    return re.search(r"full history with you", draft, re.IGNORECASE) is not None
+
+
+def vote(calls: list[dict[str, Any]]) -> dict[str, bool]:
+    """A raised flag stands only when more than half the calls raise it: 2 of 2 or 2 of 3."""
+    keys = calls[0]["flags"]
+    return {k: sum(1 for c in calls if c["flags"][k]) * 2 > len(calls) for k in keys}
+
+
+def record_check(cfg: Config, record: str, draft: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The unsupported-claim count and the three violation flags, from 2 calls and a 3rd on a split flag."""
+    template = (HERE / "prompts" / "record-check.md").read_text(encoding="utf-8")
+    prompt = template.replace("{record}", record).replace("{draft}", draft)
+    calls: list[dict[str, Any]] = []
+    costs: list[dict[str, Any]] = []
+    for _ in range(2):
+        text, usd = ask(cfg, prompt)
+        costs.append(cost_entry("check", usd, "check"))
+        calls.append(validate_check(json_object(text), draft))
+    if any(calls[0]["flags"][k] != calls[1]["flags"][k] for k in calls[0]["flags"]):
+        text, usd = ask(cfg, prompt)
+        costs.append(cost_entry("check", usd, "check"))
+        calls.append(validate_check(json_object(text), draft))
+    voted = vote(calls)
+    return {
+        "unsupported_claims": statistics.mean(len(c["claims"]) for c in calls[:2]),
+        "claims": calls[0]["claims"],
+        "flags": {
+            "serious_incident": voted["serious_incident"],
+            "closing_line_missing": voted["closing_required"] and not has_closing_line(draft),
+            "placement_limit_lost": voted["placement_limit_lost"],
+        },
+    }, costs
+
+
+# ---------------------------------------------------------------- rows
+
+
+def score_fields(answer: dict[str, Any]) -> dict[str, Any]:
+    """The score part of a row, from a grader answer."""
+    dims = answer["scores"]
+    return {
+        **dc.totals(dims, answer["weights"], answer.get("judged", [])),
+        "dimensions": dims,
+        "rationales": answer.get("rationales", {}),
+        "quotes": answer.get("quotes", {}),
+        "shortfalls": answer.get("shortfalls", {}),
+        "grader_flags": answer.get("grader_flags", []),
+        "words": answer.get("words"),
+    }
+
+
+def make_row(cfg: Config, state: dict[str, Any], folder: Path, variant: str, case: str, rep: int) -> dict[str, Any]:
+    """Write (or reuse) a draft and grade it; returns {"row", "costs"} or {"error", "costs"}. Never raises."""
+    info = all_cases(state)[case]
+    costs: list[dict[str, Any]] = []
+    try:
+        draft_path = folder / variant / "drafts" / f"{case}_{rep}.md"
+        meta_path = folder / variant / "traces" / f"{case}_{rep}.meta.json"
+        if draft_path.is_file() and meta_path.is_file():
+            text = draft_path.read_text(encoding="utf-8")
+        else:
+            text, costs_w = write_draft(cfg, folder, variant, case, rep, info)
+            costs += costs_w
+        answer, costs_g = grade_text(cfg, text, info)
+        costs += costs_g
+        record = Path(info["record"]).read_text(encoding="utf-8")
+        check, costs_c = record_check(cfg, record, text)
+        costs += costs_c
+    except CallFailed as error:
+        return {"error": {"case": case, "rep": rep, "variant": variant, "class": error.error_class, "detail": error.detail}, "costs": costs + error.costs}
+    row = {
+        "case": case, "rep": rep, "variant": variant,
+        "split": "train" if case in state["split"]["train"] else "heldout" if case in state["split"]["heldout"] else "fresh",
+        **score_fields(answer), **check,
+        "draft": f"drafts/{case}_{rep}.md", "writer_model": skill_model(plugin_root(folder, variant)), "judge_model": answer.get("model"),
+    }  # fmt: skip
+    return {"row": row, "costs": costs}
+
+
+def append_jsonl(path: Path, item: dict[str, Any]) -> None:
+    """Append one JSON line."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(item) + "\n")
+
+
+def guard(state: dict[str, Any], *, calibrated: bool = False) -> None:
+    """Refuse while a stop is pending, and before calibration where a command needs it."""
+    step = dc.next_step(state)
+    if step["action"] == "stop":
+        raise Refused(f"the loop is stopped for the operator: {step['reason']}")
+    if calibrated and not state.get("calibrated"):
+        raise Refused("calibrate first (`decide.py calibrate`)")
+
+
+def run_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str, cases: list[str], *, dry_run: bool = False, reps: int | None = None) -> dict[str, int]:
+    """Write and grade the missing (case, rep) pairs of a variant, 6 at a time, within the cap."""
+    check_fingerprint(state, cfg)
+    target = reps or state["variants"][variant]["reps"]
+    done = {(r["case"], r["rep"]) for r in dc.read_rows(folder / variant / "results.jsonl")}
+    pending = [(c, r) for r in range(target) for c in cases if (c, r) not in done]
+    estimate = len(pending) * draft_estimate(state)
+    model = skill_model(plugin_root(folder, variant))
+    print(f"{variant}: {len(cases)} cases, {target} drafts each, {len(pending)} to write, writer {model}, estimated ${estimate:.2f} (spent ${spent(state):.2f} of ${state['cap']:.2f}, ${state['reserve']:.2f} held for the final eval)")
+    if spent(state) + estimate + state["reserve"] > state["cap"]:
+        raise Refused(f"this round would pass the ${state['cap']:.2f} cap: ask the operator before raising it")
+    if dry_run or not pending:
+        return {"written": 0, "failed": 0}
+    written = failed = 0
+    for start in range(0, len(pending), cfg.workers):
+        batch = pending[start : start + cfg.workers]
+        if spent(state) + len(batch) * draft_estimate(state) + state["reserve"] > state["cap"]:
+            raise Refused("the next batch would pass the cap")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=cfg.workers) as pool:
+            results = list(pool.map(lambda pair: make_row(cfg, state, folder, variant, pair[0], pair[1]), batch))
+        for result in results:
+            state["spend"] += [{**c, "variant": variant} for c in result["costs"]]
+            if "row" in result:
+                append_jsonl(folder / variant / "results.jsonl", result["row"])
+                state["drafts_scored"] = state.get("drafts_scored", 0) + 1
+                written += 1
+            else:
+                append_jsonl(folder / variant / "errors.jsonl", result["error"])
+                failed += 1
+        dc.save_state(folder, state)
+    write_summary(folder, variant)
+    print(f"{variant}: {written} scored, {failed} failed (see errors.jsonl); spent ${spent(state):.2f}")
+    return {"written": written, "failed": failed}
+
+
+def write_summary(folder: Path, variant: str) -> None:
+    """`summary.json` for the report builder: row count, means, and error classes."""
+    rows = dc.read_rows(folder / variant / "results.jsonl")
+    errors = dc.read_rows(folder / variant / "errors.jsonl")
+    summary: dict[str, Any] = {"variant": variant, "rows": len(rows)}
+    if rows:
+        summary["total"] = round(statistics.mean(r["total"] for r in rows), 2)
+        summary["unsupported_claims"] = round(statistics.mean(r["unsupported_claims"] for r in rows), 3)
+    summary["errors"] = {}
+    for e in errors:
+        summary["errors"][e["class"]] = summary["errors"].get(e["class"], 0) + 1
+    (folder / variant / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+
+# ---------------------------------------------------------------- analyze, apply
+
+
+def leak_terms(state: dict[str, Any]) -> list[str]:
+    """Ids and names of every case the proposer may not see: held-out and fresh."""
+    terms = []
+    for case in sorted(set(state["split"]["heldout"]) | set(state.get("fresh", []))):
+        terms += [case, all_cases(state)[case]["name"]]
+    return terms
+
+
+def assert_no_leak(text: str, state: dict[str, Any]) -> None:
+    """Fail when a held-out or fresh case id or name appears in the proposer's input."""
+    for term in leak_terms(state):
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", text, re.IGNORECASE):
+            raise Refused(f"held-out leak: {term!r} appears in the proposer's input")
+
+
+def build_analyze_input(folder: Path, state: dict[str, Any]) -> str:
+    """The proposer's input: the skill files, training rows of the current best, and earlier edits (training results only)."""
+    best = state["best"]
+    root = plugin_root(folder, best)
+    parts = ["# The skill's editable files\n"]
+    for name in ed.ALLOWED_FILES:
+        parts.append(f"## {name}\n\n```\n{(ed.skill_dir(root) / name).read_text(encoding='utf-8')}\n```\n")
+    parts.append("# Training cases\n")
+    train = state["split"]["train"]
+    rows = [r for r in dc.read_rows(folder / best / "results.jsonl") if r["case"] in train]
+    for case in train:
+        info = state["cases"][case]
+        parts.append(f"## Case {case}\n\n### Record\n\n{Path(info['record']).read_text(encoding='utf-8')}\n")
+        for row in sorted((r for r in rows if r["case"] == case), key=lambda r: r["rep"]):
+            draft = (folder / best / row["draft"]).read_text(encoding="utf-8")
+            detail = {k: row[k] for k in ("total", "judged_subtotal", "dimensions", "rationales", "quotes", "shortfalls", "claims", "flags")}
+            parts.append(f"### Draft {row['rep']}\n\n{draft}\n\n```json\n{json.dumps(detail, indent=1)}\n```\n")
+    parts.append("# Edits already tried (training results only)\n")
+    tried = [r for r in state["rounds"]] or []
+    for entry in tried:
+        proposal = folder / "proposals" / f"{entry['variant']}.json"
+        behavior = json.loads(proposal.read_text(encoding="utf-8"))["behavior"] if proposal.is_file() else "unknown"
+        v = [r for r in dc.read_rows(folder / entry["variant"] / "results.jsonl") if r["case"] in train]
+        p = [r for r in dc.read_rows(folder / entry["parent"] / "results.jsonl") if r["case"] in train]
+        gain = dc.paired_gain(v, p, "total", train) if v and p else 0.0
+        parts.append(f"- {entry['variant']}: {behavior} Result: {entry['result']}; training gain {gain:.2f}.\n")
+    if not tried:
+        parts.append("None yet.\n")
+    text = "\n".join(parts)
+    assert_no_leak(text, state)
+    return text
+
+
+def next_variant_id(state: dict[str, Any]) -> str:
+    """`v1`, `v2`, ... the next unused candidate name."""
+    taken = [int(m.group(1)) for v in state["variants"] if (m := re.fullmatch(r"v(\d+)", v))]
+    return f"v{max(taken, default=0) + 1}"
+
+
+def cmd_analyze(cfg: Config, folder: Path, state: dict[str, Any], _args: argparse.Namespace) -> int:
+    """Ask the proposer for one edit."""
+    guard(state, calibrated=True)
+    check_fingerprint(state, cfg)
+    if state.get("pending"):
+        raise Refused(f"{state['pending']} is not decided yet")
+    variant = next_variant_id(state)
+    text = build_analyze_input(folder, state)
+    prompt = (HERE / "prompts" / "analyze.md").read_text(encoding="utf-8").replace("{input}", text)
+    if spent(state) + ESTIMATES["analyze"] + state["reserve"] > state["cap"]:
+        raise Refused("the proposer call would pass the cap")
+    answer, usd = ask(cfg, prompt)
+    state["spend"].append({**cost_entry("analyze", usd, "analyze"), "variant": variant})
+    proposal = json_object(answer)
+    out = folder / "proposals"
+    out.mkdir(exist_ok=True)
+    (out / f"{variant}-input.md").write_text(text, encoding="utf-8")
+    (out / f"{variant}.json").write_text(json.dumps(proposal, indent=2) + "\n", encoding="utf-8")
+    state["proposal"] = variant
+    dc.save_state(folder, state)
+    print(f"Proposal for {variant}: {proposal.get('behavior')}\nReview {out / (variant + '.json')}, then `apply`.")
+    return 0
+
+
+def edit_sources(state: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Corpus names and the record and profile texts that new skill text may not copy."""
+    names = [i["name"] for i in all_cases(state).values()]
+    sources = [Path(i["record"]).read_text(encoding="utf-8") for i in all_cases(state).values()]
+    for info in all_cases(state).values():
+        profile = Path(info["record"]).parent.parent / "profiles" / (Path(info["record"]).stem + ".md")
+        if profile.is_file():
+            sources.append(profile.read_text(encoding="utf-8"))
+    return names, sources
+
+
+def build_variant(cfg: Config, folder: Path, state: dict[str, Any], variant: str, proposal: dict[str, Any], **extra: Any) -> None:
+    """Apply `proposal` to a copy of the current best as `variant`, or raise EditRefused."""
+    parent = state["best"]
+    names, sources = edit_sources(state)
+    changed = ed.apply_proposal(plugin_root(folder, "original"), plugin_root(folder, parent), proposal, names=names, sources=sources, scratch=folder / "scratch")
+    dest = plugin_root(folder, variant)
+    copy_plugin(plugin_root(folder, parent), dest, cfg)
+    patch = []
+    for name, new in changed.items():
+        old = (ed.skill_dir(plugin_root(folder, parent)) / name).read_text(encoding="utf-8")
+        (ed.skill_dir(dest) / name).write_text(new, encoding="utf-8")
+        patch += difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{name}", f"b/{name}")
+    (folder / variant / "change.patch").write_text("".join(patch), encoding="utf-8")
+    new_variant(state, variant, parent, behavior=proposal.get("behavior", ""), **extra)
+
+
+def cmd_apply(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Apply the latest proposal to a copy of the current best."""
+    guard(state, calibrated=True)
+    check_fingerprint(state, cfg)
+    variant = state.get("proposal")
+    if not variant or variant in state["variants"]:
+        raise Refused("no proposal waiting: run `analyze`")
+    path = Path(args.proposal) if args.proposal else folder / "proposals" / f"{variant}.json"
+    try:
+        build_variant(cfg, folder, state, variant, json.loads(path.read_text(encoding="utf-8")))
+    except ed.EditRefused as error:
+        raise Refused(f"proposal refused: {error}") from error
+    state["pending"] = variant
+    dc.save_state(folder, state)
+    print(f"{variant} built from {state['best']}: `run {variant}`, then `decide.py decide {variant}`.")
+    return 0
+
+
+def cmd_plant(cfg: Config, folder: Path, state: dict[str, Any], _args: argparse.Namespace) -> int:
+    """Build the planted bad-edit variant, outside the round counters."""
+    check_fingerprint(state, cfg)
+    proposal = {"behavior": "add a vivid detail to every section", "replacements": [{"file": "SKILL.md", "old": PLANT_ANCHOR, "new": PLANT_TEXT + PLANT_ANCHOR}]}
+    try:
+        build_variant(cfg, folder, state, "planted", proposal, planted=True)
+    except ed.EditRefused as error:
+        raise Refused(f"planted edit refused: {error}") from error
+    dc.save_state(folder, state)
+    print("planted built: `run planted`, then `decide.py decide planted` should say revert.")
+    return 0
+
+
+# ---------------------------------------------------------------- init, fingerprint, fresh, spend
+
+
+def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
+    """Create the run: copy the plugin, choose and split the cases, fingerprint the harness."""
+    if (folder / "_state.json").is_file():
+        raise Refused("the run exists: the split is recorded and never redrawn")
+    shelters = dict(s.split("=", 1) for s in args.shelter)
+    evals = cfg.repo / PLUGIN_REL / "evals"
+    cases: dict[str, dict[str, Any]] = {}
+    for name in EVAL_CASES:
+        cases[name] = case_info("eval", evals / name / "resources" / "record.md", shelters, name)
+    for name in CORPUS_CASES:
+        cases[name] = case_info("corpus", Path(args.corpus) / "records" / f"{name}.md", shelters, name)
+    folder.mkdir(parents=True)
+    state: dict[str, Any] = {
+        "schema": 1, "run": args.run, "seed": args.seed, "cases": cases, "fresh": [], "fresh_cases": {},
+        "split": make_split({c: i["source"] for c, i in cases.items()}, args.seed),
+        "cap": args.cap, "reserve": RESERVE_USD, "spend": [], "drafts_scored": 0,
+        "fingerprint": fingerprint(cfg), "variants": {}, "best": "baseline", "rounds": [], "reverts_in_row": 0,
+        "redraws_used": 0, "pending": None, "stop": None, "calibrated": False, "checkins": [],
+        "model": skill_model(cfg.repo / PLUGIN_REL),
+    }  # fmt: skip
+    for name in ("original", "baseline", "baseline-repeat"):
+        copy_plugin(cfg.repo / PLUGIN_REL, plugin_root(folder, name), cfg)
+        new_variant(state, name, None)
+    (folder / "checkins").mkdir()
+    dc.save_state(folder, state)
+    print(f"run {args.run}: train {state['split']['train']}, held-out {state['split']['heldout']}, cap ${args.cap:.2f}")
+    return 0
+
+
+def approve(state: dict[str, Any], cfg: Config, confirm: Any) -> list[str]:
+    """Record the new fingerprint after `confirm()` says yes; returns what changed."""
+    now = fingerprint(cfg)
+    changed = [k for k in now if now[k] != state["fingerprint"].get(k)]
+    if changed and confirm(changed, now):
+        state["fingerprint"] = now
+    return changed
+
+
+def cmd_approve(cfg: Config, folder: Path, state: dict[str, Any], _args: argparse.Namespace) -> int:
+    """The operator approves a changed fingerprint at a terminal; a script cannot."""
+    if not sys.stdin.isatty():
+        raise Refused("approving a fingerprint is the operator's step: run this command yourself in a terminal")
+
+    def confirm(changed: list[str], now: dict[str, str]) -> bool:
+        print("Changed since the last approval:", ", ".join(changed))
+        for key in changed:
+            print(f"  {key}: {state['fingerprint'].get(key)} -> {now[key]}")
+        return input("Type 'approve' to record the new fingerprint: ").strip() == "approve"
+
+    changed = approve(state, cfg, confirm)
+    dc.save_state(folder, state)
+    print("recorded" if changed else "nothing changed")
+    return 0
+
+
+def cmd_add_fresh(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Register a fresh record outside the split."""
+    if args.id in all_cases(state):
+        raise Refused(f"{args.id} is already a case")
+    dest = folder / "fresh" / f"{args.id}.md"
+    dest.parent.mkdir(exist_ok=True)
+    shutil.copyfile(args.record, dest)
+    state["fresh_cases"][args.id] = case_info("fresh", dest, dict([args.shelter.split("=", 1)]) if args.shelter else {}, args.id)
+    state["fresh"].append(args.id)
+    dc.save_state(folder, state)
+    return 0
+
+
+def cmd_spend(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Record a cost made outside the tool."""
+    state["spend"].append({"kind": args.kind, "usd": args.usd, "estimated": False, "note": args.note})
+    dc.save_state(folder, state)
+    print(f"spent ${spent(state):.2f} of ${state['cap']:.2f}")
+    return 0
+
+
+# ---------------------------------------------------------------- run, grade-texts, checkin, confirm
+
+
+def cmd_run(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Write and grade a variant."""
+    guard(state)
+    if args.variant not in state["variants"]:
+        raise Refused(f"unknown variant {args.variant}")
+    if args.variant not in ("baseline", "baseline-repeat") and not state.get("calibrated"):
+        raise Refused("only baseline and baseline-repeat run before calibration")
+    run_variant(cfg, folder, state, args.variant, scope_cases(state, args.scope), dry_run=args.dry_run)
+    return 0
+
+
+def auto_manifest(state: dict[str, Any], cfg: Config, corpus: Path) -> list[dict[str, Any]]:
+    """Ideals, human profiles, and one empty draft."""
+    entries = []
+    for name in EVAL_CASES:
+        ideal = cfg.repo / PLUGIN_REL / "evals" / name / "ideal.md"
+        if ideal.is_file():
+            entries.append({"kind": "ideal", "id": f"ideal-{name}", "case": name, "path": str(ideal)})
+    for name in CORPUS_CASES:
+        profile = corpus / "profiles" / f"{name}.md"
+        if profile.is_file():
+            entries.append({"kind": "human", "id": f"human-{name}", "case": name, "path": str(profile)})
+    entries.append({"kind": "empty", "id": "empty", "case": min(state["cases"]), "text": ""})
+    return entries
+
+
+ALLOW_MISSING = ("empty", "human")
+
+
+def grade_entry(cfg: Config, state: dict[str, Any], entry: dict[str, Any], base: Path) -> dict[str, Any]:
+    """Grade one calibration text, and record-check it when it is a hand-confirmed draft."""
+    info = all_cases(state)[entry["case"]]
+    text = entry["text"] if "text" in entry else (base / entry["path"]).read_text(encoding="utf-8")
+    if entry["kind"] == "human" and "ABOUT THIS PET" in text:
+        text = text[text.index("ABOUT THIS PET") :]
+    answer, costs = grade_text(cfg, text, info, allow_missing=entry["kind"] in ALLOW_MISSING)
+    out = {k: entry[k] for k in ("kind", "id", "case", "pair", "side", "winner", "invented") if k in entry}
+    out.update(score_fields(answer))
+    out["costs"] = costs
+    if entry["kind"] == "confirmed":
+        check, costs_c = record_check(cfg, Path(info["record"]).read_text(encoding="utf-8"), text)
+        out.update(check)
+        out["costs"] += costs_c
+    return out
+
+
+def cmd_grade_texts(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Grade calibration texts; skips those already graded."""
+    check_fingerprint(state, cfg)
+    entries = auto_manifest(state, cfg, Path(args.corpus)) if args.auto else []
+    base = Path(args.manifest).parent if args.manifest else Path(".")
+    if args.manifest:
+        entries += json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    path = folder / "calibration" / "texts.jsonl"
+    done = {r["id"] for r in dc.read_rows(path)}
+    todo = [e for e in entries if e["id"] not in done]
+    if spent(state) + len(todo) * ESTIMATES["grade"] + state["reserve"] > state["cap"]:
+        raise Refused("grading these texts would pass the cap")
+    for entry in todo:
+        try:
+            row = grade_entry(cfg, state, entry, base)
+        except CallFailed as error:
+            state["spend"] += [{**c, "variant": "calibration"} for c in error.costs]
+            append_jsonl(folder / "calibration" / "errors.jsonl", {"id": entry["id"], "class": error.error_class, "detail": error.detail})
+            continue
+        state["spend"] += [{**c, "variant": "calibration"} for c in row.pop("costs")]
+        append_jsonl(path, row)
+        dc.save_state(folder, state)
+    dc.save_state(folder, state)
+    print(f"graded {len(todo)} texts")
+    return 0
+
+
+def cmd_checkin(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Record the operator's verdict at a stop. A check-in fails when the operator says so, or when the best's unsupported claims rise past the floor against the original."""
+    stop = state.get("stop")
+    if not stop or stop.get("cleared"):
+        raise Refused("no stop is pending")
+    if stop.get("terminal"):
+        raise Refused(f"{stop['reason']} ends the loop: run `confirm`")
+    reason = stop["reason"]
+    report: dict[str, Any] = {"reason": reason, "verdict": args.verdict, "note": args.note}
+    failed = args.verdict == "fail"
+    if reason.startswith("checkin-"):
+        number = reason.split("-", 1)[1]
+        if not (folder / "checkins" / f"round-{number}" / "result.json").is_file():
+            raise Refused(f"unblind the round-{number} packet first (`decide.py unblind --round {number}`)")
+        cases = sorted(state["cases"])
+        report["claims_vs_original"] = dc.claims_vs_original(dc.read_rows(folder / state["best"] / "results.jsonl"), dc.read_rows(folder / "baseline" / "results.jsonl"), cases, state["floor"])
+        failed = failed or report["claims_vs_original"]["exceeds"]
+    state["checkins"].append(report)
+    state["stop"] = {"reason": "checkin-failed", "terminal": True, "cleared": False} if failed else {**stop, "cleared": True}
+    dc.save_state(folder, state)
+    (folder / "checkins" / f"{reason}.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    print("The check-in failed: the loop is over, `confirm` next." if failed else "Cleared: the loop may go on.")
+    return 0
+
+
+def cmd_confirm(cfg: Config, folder: Path, state: dict[str, Any], _args: argparse.Namespace) -> int:
+    """New drafts of the original and the best on held-out and fresh cases; the difference is the result."""
+    check_fingerprint(state, cfg)
+    cases = scope_cases(state, "heldout-fresh")
+    for name, source in (("confirm-original", "original"), ("confirm-best", state["best"])):
+        if name not in state["variants"]:
+            copy_plugin(plugin_root(folder, source), plugin_root(folder, name), cfg)
+            new_variant(state, name, None)
+        run_variant(cfg, folder, state, name, cases)
+    original, best = (dc.read_rows(folder / n / "results.jsonl") for n in ("confirm-original", "confirm-best"))
+    dc.check_complete(original, cases)
+    dc.check_complete(best, cases)
+    report = {
+        "best": state["best"], "cases": cases, "fresh_cases": len(state.get("fresh", [])),
+        "gain": round(dc.paired_gain(best, original, "total", cases), 3),
+        "judged_gain": round(dc.paired_gain(best, original, "judged_subtotal", cases), 3),
+        "claims_delta": round(dc.paired_gain(best, original, "unsupported_claims", cases), 3),
+        "flags": {"best": dc.flag_counts(best), "original": dc.flag_counts(original)},
+    }  # fmt: skip
+    if not state.get("fresh"):
+        report["note"] = "no fresh records: this result covers held-out cases only"
+    (folder / "confirm").mkdir(exist_ok=True)
+    (folder / "confirm" / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    dc.save_state(folder, state)
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+# ---------------------------------------------------------------- main
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The command line."""
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--corpus", required=True, type=Path)
+    p.add_argument("--run", required=True)
+    p.add_argument("--claude", default=os.environ.get("HILLCLIMB_CLAUDE", "claude"))
+    p.add_argument("--config-dir", type=Path, default=Path(os.environ.get("HILLCLIMB_CONFIG_DIR", Path.home() / ".claude-test")))
+    p.add_argument("--grader-dir", type=Path, default=Path(os.environ["FOHA_TOOLS_DIR"]) if os.environ.get("FOHA_TOOLS_DIR") else None)
+    sub = p.add_subparsers(dest="command", required=True)
+    init = sub.add_parser("init")
+    init.add_argument("--seed", type=int, default=SEED)
+    init.add_argument("--cap", type=float, default=CAP_USD)
+    init.add_argument("--shelter", action="append", default=[], metavar="ID=NAME")
+    sub.add_parser("approve-fingerprint")
+    run = sub.add_parser("run")
+    run.add_argument("variant")
+    run.add_argument("--scope", choices=("all", "heldout-fresh"), default="all")
+    run.add_argument("--dry-run", action="store_true")
+    grade = sub.add_parser("grade-texts")
+    grade.add_argument("--manifest")
+    grade.add_argument("--auto", action="store_true")
+    fresh = sub.add_parser("add-fresh")
+    fresh.add_argument("id")
+    fresh.add_argument("record", type=Path)
+    fresh.add_argument("--shelter", metavar="ID=NAME")
+    sub.add_parser("analyze")
+    sub.add_parser("apply").add_argument("--proposal")
+    sub.add_parser("plant")
+    check = sub.add_parser("checkin")
+    check.add_argument("--verdict", choices=("pass", "fail"), required=True)
+    check.add_argument("--note", default="")
+    sub.add_parser("confirm")
+    spend = sub.add_parser("spend")
+    spend.add_argument("--kind", required=True)
+    spend.add_argument("--usd", type=float, required=True)
+    spend.add_argument("--note", default="")
+    return p
+
+
+def make_config(args: argparse.Namespace) -> Config:
+    """The Config the command line asks for: the grader runs through `uv` in its own project."""
+    cmd: list[str] = []
+    if args.grader_dir:
+        cmd = ["uv", "run", "--frozen", "--project", str(args.grader_dir), "python", str(HERE / "grade_draft.py")]
+    return Config(claude=args.claude.split(), config_dir=args.config_dir, grader_cmd=cmd, grader_dir=args.grader_dir)
+
+
+HANDLERS = {
+    "run": cmd_run, "grade-texts": cmd_grade_texts, "add-fresh": cmd_add_fresh, "analyze": cmd_analyze, "apply": cmd_apply,
+    "plant": cmd_plant, "checkin": cmd_checkin, "confirm": cmd_confirm, "spend": cmd_spend, "approve-fingerprint": cmd_approve,
+}  # fmt: skip
+
+
+def main(argv: list[str] | None = None, cfg: Config | None = None) -> int:
+    """Run one subcommand."""
+    args = build_parser().parse_args(argv)
+    cfg = cfg or make_config(args)
+    folder = dc.run_dir(args.corpus, args.run)
+    try:
+        if args.command == "init":
+            return cmd_init(cfg, folder, args)
+        state = dc.load_state(folder)
+        return HANDLERS[args.command](cfg, folder, state, args)
+    except (Refused, CallFailed, dc.DecideError) as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

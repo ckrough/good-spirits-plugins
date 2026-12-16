@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with this repository.
 
-goodspirits is a Claude plugin marketplace for animal-rescue volunteers and staff. Its one plugin, `adoption-profile-writing`, writes shelter adoption profiles. The only code is three standard-library Python scripts, the draft checker `plugins/adoption-profile-writing/skills/adoption-profile-writing/scripts/check_draft.py`, the eval recorder `plugins/adoption-profile-writing/evals/record_eval.py`, and the release script `scripts/release.py`, plus Markdown skill files and the eval suite under `plugins/adoption-profile-writing/evals/`. `voice-loop/` holds the maintainer steps and pass records for learning the profile voice from human-written examples (`voice-loop/README.md`); its `corpus/` folder is gitignored, and the folder sits outside the plugin, so it does not ship.
+goodspirits is a Claude plugin marketplace for animal-rescue volunteers and staff. Its one plugin, `adoption-profile-writing`, writes shelter adoption profiles. The only code is three standard-library Python scripts, the draft checker `plugins/adoption-profile-writing/skills/adoption-profile-writing/scripts/check_draft.py`, the eval recorder `plugins/adoption-profile-writing/evals/record_eval.py`, and the release script `scripts/release.py`, plus Markdown skill files and the eval suite under `plugins/adoption-profile-writing/evals/`. `voice-loop/` holds the maintainer steps and pass records for learning the profile voice from human-written examples (`voice-loop/README.md`), and `voice-loop/hillclimb/`, standard-library Python that hill-climbs the skill against the external profile grader (`run_round.py`, `decide.py`, `edits.py`, `grade_draft.py`, tested with stubs by `tests/test_hillclimb.py`); its `corpus/` folder is gitignored, and the folder sits outside the plugin, so it does not ship.
 
 ## Installing for a user
 
@@ -18,8 +18,8 @@ Do not run `make` targets or edit files in this repository to install. The secti
 |---|---|
 | `make setup` | Nothing: the repo has no dependencies and no lockfile, so it only prints a note |
 | `make test` | `python3 -m unittest discover -s tests` |
-| `make lint` | `uvx ruff@0.17.5 check plugins scripts tests` |
-| `make format` | `uvx ruff@0.17.5 format plugins scripts tests` |
+| `make lint` | `uvx ruff@0.17.5 check plugins scripts tests voice-loop/hillclimb` |
+| `make format` | `uvx ruff@0.17.5 format plugins scripts tests voice-loop/hillclimb` |
 | `make check` | `make test`, then `make lint` |
 | `make verify` | `make check`, then `claude plugin validate` on the marketplace and on the plugin |
 | `make eval` | One sweep: `claude plugin eval` on the working-tree plugin once per writer model in `$(MODELS)` (default `claude-sonnet-5-5`, the model the skill pins), each with `--model`, `--judge-model $(JUDGE_MODEL)` (default `claude-opus-5-5`, a stronger model than the writer), `--threshold 0`, `--no-publish`, `--scaffold`, `--trust-plugin`, `--allow-tools Write`, and `--output-dir evals/results/<sweep>/<model>/` |
@@ -47,7 +47,7 @@ uvx ruff@0.17.5 check plugins scripts tests
 All checks passed!
 ```
 
-Two tests guard content, not code. `tests/test_voice_loop.py` requires the phrases in `HARD_RULE_MARKERS` to stay in `SKILL.md`, so rewording one fails `make check`; change a marker only when the rule itself changes. It also rejects calendar dates in the `voice-loop/passes/` records. `tests/test_evals.py` requires each `evals/case-*/` to hold its required files and graders, use only the allowed tags, and contain no calendar dates; it also requires `graders/matches-ideal.md` to contain the case's `ideal.md` and `graders/record-fidelity.md` to end with its `resources/record.md`, so edit the ideal or the record first, then copy it into its grader. Run one module with `python3 -m unittest tests.test_voice_loop`.
+Two tests guard content, not code. `tests/test_voice_loop.py` requires the phrases in `HARD_RULE_MARKERS` (defined in `voice-loop/hillclimb/edits.py`, which also refuses loop edits that drop one) to stay in `SKILL.md`, so rewording one fails `make check`; change a marker only when the rule itself changes. It also rejects calendar dates in the `voice-loop/passes/` records. `tests/test_evals.py` requires each `evals/case-*/` to hold its required files and graders, use only the allowed tags, and contain no calendar dates; it also requires `graders/matches-ideal.md` to contain the case's `ideal.md` and `graders/record-fidelity.md` to end with its `resources/record.md`, so edit the ideal or the record first, then copy it into its grader. Run one module with `python3 -m unittest tests.test_voice_loop`.
 
 ## Issue tracker
 

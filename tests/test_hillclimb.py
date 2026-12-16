@@ -1,0 +1,644 @@
+"""Tests for voice-loop/hillclimb: decisions, edit rules, state, and the runner with stub model calls.
+
+No model call, no API key, no corpus: `claude` and the grader are stub executables written here.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "voice-loop/hillclimb"))
+
+import decide as dc
+import edits as ed
+import grade_draft as gd
+import run_round as rr
+
+PLUGIN = ROOT / rr.PLUGIN_REL
+CASES = [f"c{i}" for i in range(10)]
+HELD = CASES[5:]
+
+CLAUDE_STUB = r"""#!{python}
+import json, os, sys
+argv = sys.argv[1:]
+mode = os.environ.get("HC_MODE", "")
+if "stream-json" in argv:
+    plugin = argv[argv.index("--plugin-dir") + 1]
+    work = os.getcwd()
+    record = open(os.path.join(work, "resources", "record.md")).read()
+    name = record.splitlines()[0].lstrip("# ").strip()
+    fail = os.environ.get("HC_FAIL_ONCE", "")
+    marker = os.path.join(os.environ.get("HC_MARK", work), "failed-" + name)
+    if fail == name and not os.path.exists(marker):
+        open(marker, "w").write("x")
+        sys.exit(1)
+    open(os.path.join(work, "profile.md"), "w").write(
+        "ABOUT THIS PET\n%s runs. He is the full history with you kind.\n\nHOUSEHOLD FIT\nOk.\n\nTRAINING\nSits.\n\nGOOD TO KNOW\nJumps.\n\n"
+        "The shelter will review %s's full history with you before you meet him.\n" % (name, name))
+    model = "claude-other" if mode == "wrongmodel" else "claude-sonnet-5-5"
+    plugins = [{{"name": "p", "path": plugin, "source": "p@inline"}}, {{"name": "b", "path": "builtin", "source": "b@builtin"}}]
+    if mode == "stray":
+        plugins.append({{"name": "x", "path": "/elsewhere/x", "source": "x@inline"}})
+    ev = [{{"type": "system", "subtype": "init", "model": model, "plugins": plugins}}]
+    if mode != "nochecker":
+        cmd = "python3 %s/skills/adoption-profile-writing/scripts/check_draft.py profile.md" % plugin
+        ev.append({{"type": "assistant", "message": {{"model": model, "content": [{{"type": "tool_use", "id": "t1", "name": "Bash", "input": {{"command": cmd}}}}]}}}})
+        if mode == "denied":
+            ev.append({{"type": "system", "subtype": "permission_denied", "tool_use_id": "t1"}})
+    ev.append({{"type": "assistant", "message": {{"model": model, "content": []}}}})
+    ev.append({{"type": "result", "total_cost_usd": 0.5}})
+    print("\n".join(json.dumps(e) for e in ev))
+else:
+    prompt = sys.stdin.read()
+    if "You improve a skill" in prompt:
+        answer = os.environ.get("HC_PROPOSAL", "{{}}")
+    else:
+        flags = {{"serious_incident": mode == "incident", "closing_required": False, "placement_limit_lost": False}}
+        claims = [{{"quote": "He is the full history with you kind.", "reason": "x"}}, {{"quote": "not in draft", "reason": "y"}}]
+        answer = json.dumps({{"claims": claims, "flags": flags}})
+    print(json.dumps({{"result": answer, "total_cost_usd": 0.1}}))
+"""
+
+GRADER_STUB = r"""#!{python}
+import hashlib, json, sys
+req = json.loads(sys.stdin.read())
+h = int(hashlib.sha256(req["draft"].encode()).hexdigest(), 16)
+dims = {{"analytic_language": 1.0 + h % 3, "brevity": 4.0, "photos": 0.0}}
+print(json.dumps({{"ok": True, "scores": dims, "weights": {{"analytic_language": 50, "brevity": 40, "photos": 10}},
+  "judged": ["analytic_language"], "rationales": {{}}, "quotes": {{}}, "shortfalls": {{}}, "words": 100,
+  "usage": {{"input_tokens": 1000, "output_tokens": 100}}, "model": "claude-opus-5-5"}}))
+"""
+
+
+def rows(scores: dict[str, float], reps: int = 3, claims: float = 0.0, flags: dict[str, int] | None = None) -> list[dict]:
+    """Synthetic rows: each case's draft `rep` scores scores[case] (the same every rep)."""
+    out = []
+    for case, total in scores.items():
+        for rep in range(reps):
+            row_flags = {f: False for f in dc.FLAGS}
+            for f, n in (flags or {}).items():
+                row_flags[f] = rep < n
+            out.append({"case": case, "rep": rep, "total": total, "judged_subtotal": total, "unsupported_claims": claims, "flags": row_flags})
+    return out
+
+
+def flat(value: float) -> dict[str, float]:
+    return {c: value for c in CASES}
+
+
+FLOOR = {"score": 2.0, "claims": 0.5, "reps": 3, "n": 10}
+
+
+def fake_state(**extra) -> dict:
+    state = {
+        "cases": {c: {"name": c.upper(), "record": ""} for c in CASES},
+        "split": {"train": CASES[:5], "heldout": HELD, "seed": 1},
+        "fresh": [], "best": "baseline", "rounds": [], "reverts_in_row": 0, "redraws_used": 0, "stop": None,
+        "variants": {"baseline": {"reps": 3, "parent": None}, "v1": {"reps": 3, "parent": "baseline", "redrawn": False}},
+        "pending": "v1", "floor": FLOOR, "calibrated": True, "seed": 1,
+    }  # fmt: skip
+    state.update(extra)
+    return state
+
+
+class ScoreTests(unittest.TestCase):
+    def test_totals_drop_photos_and_rescale(self):
+        weights = {"a": 50, "b": 40, "photos": 10}
+        self.assertEqual(dc.totals({"a": 4, "b": 4, "photos": 0}, weights, ["a"])["total"], 100.0)
+        got = dc.totals({"a": 2, "b": 4, "photos": 4}, weights, ["a"])
+        self.assertAlmostEqual(got["total"], (25 + 40) / 90 * 100, places=2)
+        self.assertEqual(got["judged_subtotal"], 50.0)
+
+    def test_noise_floor_uses_t_by_cases(self):
+        diffs = [1, -1, 2, -2, 0, 1, -1, 2, -2, 0]
+        import statistics
+
+        expected = 2.262 * statistics.stdev(diffs) / 10**0.5
+        self.assertAlmostEqual(dc.noise_floor(diffs), expected, places=6)
+        self.assertEqual(dc.t_value(21), 2.060)
+        self.assertEqual(dc.t_value(500), 1.96)
+        with self.assertRaises(dc.DecideError):
+            dc.noise_floor([1.0])
+
+
+class DecideTests(unittest.TestCase):
+    def go(self, variant, best, **kw):
+        args = {"cases": CASES, "heldout": HELD, "floor": FLOOR}
+        args.update(kw)
+        return dc.decide(variant, best, **args)
+
+    def test_table(self):
+        best = rows(flat(60))
+        better = {c: 60 + (5 if c in CASES else 0) for c in CASES}
+        held_down = {c: 70 if c in CASES[:5] else 59 for c in CASES}
+        cases = {
+            "keep": (rows(better), best, {}),
+            "revert on flag": (rows(better, flags={"serious_incident": 1}), best, {}),
+            "revert on claims": (rows(better, claims=1.0), rows(flat(60), claims=0.0), {}),
+            "revert on zero gain": (rows(flat(60)), best, {}),
+            "revert on held-out loss": (rows(held_down), best, {}),
+            "redraw": (rows(flat(61)), best, {}),
+            "revert after redraw": (rows(flat(61)), best, {"redrawn": True}),
+            "revert with no redraws left": (rows(flat(61)), best, {"redraws_used": 2}),
+        }
+        want = {"keep": "keep", "redraw": "redraw"}
+        for name, (variant, base, kw) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.go(variant, base, **kw)["result"], want.get(name, "revert"))
+
+    def test_flag_counts_are_per_draft_against_the_best(self):
+        best = rows(flat(60), flags={"serious_incident": 1})
+        out = self.go(rows(flat(70), flags={"serious_incident": 1}), best)
+        self.assertEqual(out["result"], "keep")
+
+    def test_six_drafts_shrink_the_floor_and_forbid_another_redraw(self):
+        out = self.go(rows(flat(61), reps=6), rows(flat(60), reps=6))
+        self.assertAlmostEqual(out["score_floor"], 2.0 * 0.5**0.5, places=2)
+        self.assertEqual(out["result"], "revert")
+        self.assertEqual(self.go(rows(flat(62), reps=6), rows(flat(60), reps=6))["result"], "keep")
+
+    def test_refuses_missing_rows_and_unequal_counts(self):
+        gap = [r for r in rows(flat(60)) if not (r["case"] == "c3" and r["rep"] == 1)]
+        with self.assertRaisesRegex(dc.DecideError, "missing row"):
+            self.go(gap, rows(flat(60)))
+        short = [r for r in rows(flat(60)) if not (r["case"] == "c3" and r["rep"] == 2)]
+        with self.assertRaisesRegex(dc.DecideError, "unequal draft counts"):
+            self.go(short, rows(flat(60)))
+        with self.assertRaisesRegex(dc.DecideError, "unequal draft counts"):
+            self.go(rows(flat(60), reps=6), rows(flat(60)))
+        with self.assertRaisesRegex(dc.DecideError, "missing rows"):
+            self.go(rows({c: 60 for c in CASES[:9]}), rows(flat(60)))
+        twice = rows(flat(60)) + rows({"c0": 60})[:1]
+        with self.assertRaisesRegex(dc.DecideError, "duplicate"):
+            self.go(twice, rows(flat(60)))
+        unscored = rows(flat(60))
+        unscored[0]["total"] = None
+        with self.assertRaisesRegex(dc.DecideError, "no score"):
+            self.go(unscored, rows(flat(60)))
+
+    def test_floor_from_two_baseline_runs(self):
+        a = rows({c: 60 + i for i, c in enumerate(CASES)})
+        b = rows({c: 60 + i + (1 if i % 2 else -1) for i, c in enumerate(CASES)})
+        floor = dc.floor_from_runs(a, b, CASES)
+        self.assertGreater(floor["score"], 0)
+        self.assertEqual(floor["claims"], 0.0)
+        self.assertEqual(floor["reps"], 3)
+
+
+class StopTests(unittest.TestCase):
+    def play(self, results):
+        state = fake_state()
+        stops = []
+        for i, result in enumerate(results, start=1):
+            name = f"v{i}"
+            state["variants"][name] = {"reps": 3, "parent": state["best"], "redrawn": False}
+            stops.append(dc.record_decision(state, name, {"result": result, "reason": "r", "gain": 1.0}))
+        return state, stops
+
+    def test_checkins_after_rounds_2_and_4_and_end_at_6(self):
+        state, stops = self.play(["keep", "revert", "keep", "revert", "keep", "revert"])
+        self.assertEqual([s and s["reason"] for s in stops], [None, "checkin-2", None, "checkin-4", None, "rounds"])
+        self.assertTrue(stops[-1]["terminal"])
+        self.assertEqual(state["best"], "v5")
+
+    def test_three_reverts_in_a_row_end_the_loop(self):
+        _, stops = self.play(["keep", "keep", "revert", "revert", "revert"])
+        self.assertEqual(stops[-1]["reason"], "reverts")
+        self.assertEqual(stops[1]["reason"], "checkin-2")
+
+    def test_redraw_is_not_a_round(self):
+        state = fake_state()
+        self.assertIsNone(dc.record_decision(state, "v1", {"result": "redraw", "reason": "r", "gain": 0.5}))
+        self.assertEqual((len(state["rounds"]), state["redraws_used"]), (0, 1))
+        self.assertEqual((state["variants"]["v1"]["reps"], state["variants"]["baseline"]["reps"]), (6, 6))
+
+    def test_next_step_follows_the_stop(self):
+        state = fake_state(stop={"reason": "checkin-2", "terminal": False, "cleared": False})
+        self.assertEqual(dc.next_step(state)["action"], "stop")
+        state["stop"]["cleared"] = True
+        self.assertEqual(dc.next_step(state)["action"], "continue")
+
+    def test_claims_against_the_original(self):
+        out = dc.claims_vs_original(rows(flat(60), claims=1.0), rows(flat(60), claims=0.0), CASES, FLOOR)
+        self.assertTrue(out["exceeds"])
+        self.assertFalse(dc.claims_vs_original(rows(flat(60), claims=0.2), rows(flat(60)), CASES, FLOOR)["exceeds"])
+
+
+class CalibrationTests(unittest.TestCase):
+    def test_pair_agreement(self):
+        texts = [
+            {"pair": "p1", "side": "A", "winner": "A", "total": 70}, {"pair": "p1", "side": "B", "winner": "A", "total": 60},
+            {"pair": "p2", "side": "A", "winner": "B", "total": 70}, {"pair": "p2", "side": "B", "winner": "B", "total": 60},
+            {"pair": "p3", "side": "A", "winner": "A", "total": 50}, {"pair": "p3", "side": "B", "winner": "A", "total": 50},
+        ]  # fmt: skip
+        self.assertEqual(dc.pair_agreement(texts), {"decided": 3, "agree": 1, "tied": 1})
+
+    def test_invented_detection(self):
+        confirmed = [{"claims": [{"quote": "She loves the beach.", "reason": ""}], "invented": ["loves the beach", "a red ball"]}]
+        self.assertEqual(dc.invented_detection(confirmed), {"drafts": 1, "invented_details": 2, "detected": 1})
+
+    def test_report_holds_floor_room_and_controls(self):
+        state = fake_state()
+        base, rep = rows({c: 60 + i for i, c in enumerate(CASES)}), rows({c: 61 + i for i, c in enumerate(CASES)})
+        texts = [{"kind": "ideal", "total": 90, "judged_subtotal": 85}, {"kind": "empty", "total": 5, "judged_subtotal": 0}]
+        report = dc.calibration_report(state, base, rep, texts)
+        self.assertEqual(report["room_left"]["total"], round(100 - 64.5, 2))
+        self.assertEqual(report["controls"]["ideal"]["total"], 90)
+        self.assertIn("floor", report)
+
+
+class SplitAndRecordTests(unittest.TestCase):
+    def test_split_is_stratified_seeded_and_five_five(self):
+        sources = {**{f"e{i}": "eval" for i in range(5)}, **{f"k{i}": "corpus" for i in range(5)}}
+        a, b = rr.make_split(sources, 7), rr.make_split(sources, 7)
+        self.assertEqual(a, b)
+        self.assertEqual((len(a["train"]), len(a["heldout"])), (5, 5))
+        self.assertEqual(sorted(a["train"] + a["heldout"]), sorted(sources))
+        for source in ("eval", "corpus"):
+            self.assertTrue(any(sources[c] == source for c in a["train"]))
+            self.assertTrue(any(sources[c] == source for c in a["heldout"]))
+        self.assertNotEqual(a["train"], rr.make_split(sources, 8)["train"])
+
+    def test_parse_record_with_and_without_shelter(self):
+        with_shelter = "# Tansy\n\nShelter: Hollowbrook\n\nListing attributes:\n- Kids: To Be Determined\n- Dogs: Good with Dogs\n- Cats: No Cats\n"
+        got = rr.parse_record(with_shelter)
+        self.assertEqual((got["name"], got["shelter"]), ("Tansy", "Hollowbrook"))
+        self.assertEqual(got["attributes"], {"Kids": "To Be Determined", "Dogs": "Good with Dogs", "Cats": "No Cats"})
+        self.assertEqual(rr.parse_record("# Noppy\n\nSpecies: Dog\n")["shelter"], "")
+
+    def test_cost_estimates_when_usage_is_missing(self):
+        self.assertTrue(rr.cost_entry("grade", None, "grade")["estimated"])
+        self.assertFalse(rr.cost_entry("grade", 0.2, "grade")["estimated"])
+        self.assertGreater(rr.usage_cost({"input_tokens": 1_000_000}, "claude-opus-5-5"), rr.usage_cost({"input_tokens": 1_000_000}, "claude-sonnet-5-5"))
+
+
+class GradeDraftTests(unittest.TestCase):
+    def test_html_labels_and_shelter(self):
+        html = gd.draft_html("ABOUT THIS PET\nTansy runs.\n\nGOOD TO KNOW\nShe jumps.\n\nThe shelter will help.")
+        self.assertIn("<p><strong>ABOUT THIS PET</strong><br />\nTansy runs.</p>", html)
+        self.assertIn("<p>The shelter will help.</p>", html)
+        self.assertEqual(gd.attribute_labels({"Dogs": "Good with Dogs", "Other": "x"}), ["Dogs - Good with Dogs"])
+        self.assertEqual(gd.swap_shelter("A Hollowbrook Animal Rescue Diamond Dog", "Hollowbrook Animal Rescue"), "A FOHA Diamond Dog")
+
+
+class ClosingAndVoteTests(unittest.TestCase):
+    def test_closing_line_and_quote_check(self):
+        self.assertTrue(rr.has_closing_line("The shelter will review Tansy's full history with you before you meet her."))
+        self.assertFalse(rr.has_closing_line("Nothing here."))
+        answer = {"claims": [{"quote": "runs  fast", "reason": ""}, {"quote": "absent", "reason": ""}], "flags": {"serious_incident": False, "closing_required": True, "placement_limit_lost": False}}
+        self.assertEqual(len(rr.validate_check(answer, "She runs fast.")["claims"]), 1)
+        with self.assertRaises(rr.CallFailed):
+            rr.validate_check({"claims": [], "flags": {"serious_incident": "yes"}}, "x")
+
+    def test_two_of_three_vote(self):
+        def call(**f):
+            return {"flags": {"a": f.get("a", False), "b": f.get("b", False)}}
+
+        self.assertEqual(rr.vote([call(a=True), call(a=True)]), {"a": True, "b": False})
+        self.assertEqual(rr.vote([call(a=True), call(a=False), call(a=False)])["a"], False)
+        self.assertEqual(rr.vote([call(a=True), call(a=False), call(a=True)])["a"], True)
+
+
+class StreamTests(unittest.TestCase):
+    def stream(self, plugin, model="claude-sonnet-5-5", extra_plugins=(), checker=True, denied=False, errored=False, relative=False):
+        plugins = [{"name": "p", "path": str(plugin), "source": "p@inline"}, {"name": "b", "path": "builtin", "source": "b@builtin"}]
+        plugins += [{"name": "x", "path": p, "source": "x@inline"} for p in extra_plugins]
+        events = [{"type": "system", "subtype": "init", "model": model, "plugins": plugins}]
+        command = "python3 scripts/check_draft.py p.md" if relative else f"python3 {plugin}/skills/x/scripts/check_draft.py p.md"
+        if checker:
+            events.append({"type": "assistant", "message": {"model": model, "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": command}}]}})
+        if denied:
+            events.append({"type": "system", "subtype": "permission_denied", "tool_use_id": "t1"})
+        if errored:
+            events.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True}]}})
+        events.append({"type": "result", "total_cost_usd": 0.3})
+        return "\n".join(json.dumps(e) for e in events)
+
+    def test_classes(self):
+        plugin = Path("/runs/v1/plugins/adoption-profile-writing")
+        pin = "claude-sonnet-5-5"
+        self.assertEqual(rr.check_stream(self.stream(plugin), plugin, pin), ("", ""))
+        self.assertEqual(rr.check_stream(self.stream(plugin, extra_plugins=["/other"]), plugin, pin)[0], "stray_plugin")
+        self.assertEqual(rr.check_stream(self.stream(plugin, model="claude-opus-5-5"), plugin, pin)[0], "wrong_model")
+        self.assertEqual(rr.check_stream(self.stream(plugin, checker=False), plugin, pin)[0], "no_checker_run")
+        self.assertEqual(rr.check_stream(self.stream(plugin, denied=True), plugin, pin)[0], "no_checker_run")
+        self.assertEqual(rr.check_stream(self.stream(plugin, errored=True), plugin, pin)[0], "no_checker_run")
+        self.assertEqual(rr.check_stream(self.stream(plugin, relative=True), plugin, pin)[0], "no_checker_run")
+        self.assertEqual(rr.check_stream(self.stream(Path("/elsewhere")), plugin, pin)[0], "stray_plugin")
+        self.assertEqual(rr.stream_cost(self.stream(plugin)), 0.3)
+
+
+class EditTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.root = cls.tmp / "plugin"
+        shutil.copytree(PLUGIN, cls.root, ignore=shutil.ignore_patterns("evals", "__pycache__"))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def apply(self, *reps, names=(), sources=()):
+        return ed.apply_proposal(self.root, self.root, {"behavior": "b", "replacements": list(reps)}, names=list(names), sources=list(sources), scratch=self.tmp / "s")
+
+    def refused(self, pattern, *reps, **kw):
+        with self.assertRaisesRegex(ed.EditRefused, pattern):
+            self.apply(*reps, **kw)
+
+    def test_accepts_a_small_edit_to_an_allowed_file(self):
+        out = self.apply({"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "- **Cut platitudes and filler, first.**"})
+        self.assertEqual(list(out), ["SKILL.md"])
+
+    def test_one_refusal_per_rule(self):
+        self.refused("outside", {"file": "scripts/check_draft.py", "old": "a", "new": "b"})
+        self.refused("outside", {"file": "references/research-basis.md", "old": "a", "new": "b"})
+        self.refused("not once", {"file": "SKILL.md", "old": "no such text anywhere", "new": "x"})
+        self.refused("frontmatter", {"file": "SKILL.md", "old": "model: claude-sonnet-5-5", "new": "model: claude-opus-5-5"})
+        dd = "[Name] is a [Shelter] Diamond Dog: [Shelter] provides training and guidance to help you settle [him/her] into [his/her]"
+        self.refused("Diamond Dog message", {"file": "references/profile-template.md", "old": dd, "new": dd.replace("provides", "supplies")})
+        self.refused("hard-rule phrase", {"file": "SKILL.md", "old": "No em-dashes", "new": "No dashes"})
+        self.refused("protected", {"file": "SKILL.md", "old": "A snap that connected is a bite.", "new": "A snap is a bite."})
+        self.refused("protected", {"file": "SKILL.md", "old": "A narrowed yes names its limit\n", "new": "A narrowed yes names its limit again\n"})
+        self.refused("protected", {"file": "SKILL.md", "old": "Catching them before drafting is cheaper than auditing for them after.", "new": "Catch them."})
+        self.refused("restates a protected rule", {"file": "references/profile-template.md", "old": "Leave program enrollment, such as the Diamond Dog Program, for GOOD TO KNOW.", "new": "Leave program enrollment for GOOD TO KNOW."})
+        self.refused("grows", {"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "\n".join(f"- extra line {i}" for i in range(40)) + "\n- **Cut platitudes and filler.**"})
+        self.refused("names a corpus animal", {"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "- **Cut platitudes and filler.** Like Zinnia."}, names=["Zinnia"])
+        copied = "the quick brown fox jumps over the lazy dog today"
+        self.refused("copies a run", {"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": f"- **Cut platitudes and filler.** {copied}"}, sources=[f"record: {copied}."])
+        self.refused("example card", {"file": "references/profile-template.md", "old": "GOOD TO KNOW\n[Name] jumps up to greet people", "new": "GOOD TO KNOW\nThe sweet buddy [Name] jumps up to greet people"})
+
+    def test_hard_rule_markers_are_in_the_skill(self):
+        text = (ed.skill_dir(PLUGIN) / "SKILL.md").read_text(encoding="utf-8")
+        for marker in ed.HARD_RULE_MARKERS:
+            self.assertIn(marker, text)
+
+
+class RunnerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        for name, body in (("claude", CLAUDE_STUB), ("grader", GRADER_STUB)):
+            path = cls.tmp / name
+            path.write_text(body.replace("{python}", sys.executable).replace("{{", "{").replace("}}", "}"), encoding="utf-8")
+            path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        cls.corpus = cls.tmp / "corpus"
+        (cls.corpus / "records").mkdir(parents=True)
+        for name in rr.CORPUS_CASES:
+            (cls.corpus / "records" / f"{name}.md").write_text(f"# {name.title()}Dog\n\nSpecies: Dog\n\nListing attributes:\n- Dogs: Good with Dogs\n\n## Week 1\n\nShe runs.\n", encoding="utf-8")
+        cls.shelters = [f"{n}=Hollowbrook" for n in rr.CORPUS_CASES]
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def setUp(self):
+        self.run_name = f"r{len(os.listdir(self.corpus))}{id(self)}"
+        self.cfg = rr.Config(claude=[str(self.tmp / "claude")], grader_cmd=[str(self.tmp / "grader")], config_dir=self.tmp / "cfg", workers=3)
+        self.env = mock.patch.dict(os.environ, {"HC_MARK": str(self.tmp)}, clear=False)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def init(self, **kw):
+        argv = ["--corpus", str(self.corpus), "--run", self.run_name, "init", *[x for s in self.shelters for x in ("--shelter", s)]]
+        argv += [a for k, v in kw.items() for a in (f"--{k}", str(v))]
+        self.assertEqual(rr.main(argv, self.cfg), 0)
+        self.folder = dc.run_dir(self.corpus, self.run_name)
+        return dc.load_state(self.folder)
+
+    def plugin_hash(self):
+        digest = hashlib.sha256()
+        for p in sorted(PLUGIN.rglob("*")):
+            if p.is_file() and "__pycache__" not in p.parts and "results" not in p.parts:
+                digest.update(p.read_bytes())
+        return digest.hexdigest()
+
+    def run_cmd(self, *argv):
+        return rr.main(["--corpus", str(self.corpus), "--run", self.run_name, *argv], self.cfg)
+
+    def test_init_copies_without_evals_splits_once_and_never_touches_plugins(self):
+        before = self.plugin_hash()
+        state = self.init()
+        self.assertEqual((len(state["split"]["train"]), len(state["split"]["heldout"])), (5, 5))
+        for name in ("original", "baseline", "baseline-repeat"):
+            root = rr.plugin_root(self.folder, name)
+            self.assertTrue((root / "skills/adoption-profile-writing/SKILL.md").is_file())
+            self.assertFalse((root / "evals").exists())
+        self.assertEqual(self.run_cmd("init"), 2, "init refuses to redraw the split")
+        self.assertEqual(self.plugin_hash(), before)
+        with self.assertRaises(rr.Refused):
+            rr.copy_plugin(PLUGIN, ROOT / "plugins" / "scratch-copy", rr.Config())
+
+    def test_missing_shelter_is_refused(self):
+        argv = ["--corpus", str(self.corpus), "--run", self.run_name, "init"]
+        self.assertEqual(rr.main(argv, self.cfg), 2)
+        self.assertFalse((dc.run_dir(self.corpus, self.run_name) / "_state.json").exists())
+
+    def test_writer_command_loads_only_the_variant(self):
+        state = self.init()
+        root = rr.plugin_root(self.folder, "baseline")
+        command = rr.writer_command(self.cfg, root, state["model"], "Tansy")
+        self.assertEqual(command.count("--plugin-dir"), 1)
+        self.assertEqual(command[command.index("--plugin-dir") + 1], str(root))
+        self.assertEqual(command[command.index("--model") + 1], "claude-sonnet-5-5")
+        self.assertIn("--strict-mcp-config", command)
+
+    def test_resume_after_failures_has_no_duplicate_missing_or_zero_row(self):
+        state = self.init()
+        cases = ["briar", "fennel", "hazel"]
+        with mock.patch.dict(os.environ, {"HC_FAIL_ONCE": "BriarDog", "HC_MODE": ""}):
+            out = rr.run_variant(self.cfg, self.folder, state, "baseline", cases, reps=2)
+            self.assertEqual((out["written"], out["failed"]), (5, 1))
+            errors = dc.read_rows(self.folder / "baseline" / "errors.jsonl")
+            self.assertEqual(errors[0]["class"], "no_init")
+            self.assertEqual(len(errors), 1)
+            out = rr.run_variant(self.cfg, self.folder, state, "baseline", cases, reps=2)
+            self.assertEqual((out["written"], out["failed"]), (1, 0))
+        found = dc.read_rows(self.folder / "baseline" / "results.jsonl")
+        self.assertEqual(sorted((r["case"], r["rep"]) for r in found), sorted((c, r) for c in cases for r in range(2)))
+        self.assertTrue(all(r["total"] > 0 for r in found))
+        self.assertEqual(dc.check_complete(found, cases), 2)
+        self.assertGreater(rr.spent(state), 0)
+
+    def test_bad_streams_are_errors_never_scores(self):
+        state = self.init()
+        for mode, expected in (("stray", "stray_plugin"), ("wrongmodel", "wrong_model"), ("nochecker", "no_checker_run"), ("denied", "no_checker_run")):
+            with self.subTest(mode), mock.patch.dict(os.environ, {"HC_MODE": mode}):
+                folder = self.folder / f"x-{mode}"
+                shutil.copytree(rr.plugin_root(self.folder, "baseline").parent.parent, folder)
+                state["variants"][f"x-{mode}"] = {"reps": 1, "parent": None}
+                out = rr.run_variant(self.cfg, self.folder, state, f"x-{mode}", ["briar"], reps=1)
+                self.assertEqual(out, {"written": 0, "failed": 1})
+                self.assertEqual(dc.read_rows(self.folder / f"x-{mode}" / "errors.jsonl")[0]["class"], expected)
+                self.assertEqual(dc.read_rows(self.folder / f"x-{mode}" / "results.jsonl"), [])
+
+    def test_flag_vote_through_a_full_row(self):
+        state = self.init()
+        with mock.patch.dict(os.environ, {"HC_MODE": "incident"}):
+            rr.run_variant(self.cfg, self.folder, state, "baseline", ["briar"], reps=1)
+        row = dc.read_rows(self.folder / "baseline" / "results.jsonl")[0]
+        self.assertTrue(row["flags"]["serious_incident"])
+        self.assertFalse(row["flags"]["closing_line_missing"])
+        self.assertEqual(row["unsupported_claims"], 1)
+        self.assertEqual(row["total"], dc.totals(row["dimensions"], {"analytic_language": 50, "brevity": 40, "photos": 10}, ["analytic_language"])["total"])
+
+    def test_changed_fingerprint_cap_and_pending_stop_are_refused(self):
+        state = self.init()
+        state["fingerprint"]["prompts"] = "stale"
+        dc.save_state(self.folder, state)
+        self.assertEqual(self.run_cmd("run", "baseline", "--dry-run"), 2)
+        state["fingerprint"] = rr.fingerprint(self.cfg)
+        state["cap"] = 5.0
+        dc.save_state(self.folder, state)
+        self.assertEqual(self.run_cmd("run", "baseline", "--dry-run"), 2)
+        state["cap"] = 220.0
+        state["stop"] = {"reason": "checkin-2", "terminal": False, "cleared": False}
+        dc.save_state(self.folder, state)
+        for command in (["run", "baseline"], ["analyze"], ["apply"]):
+            self.assertEqual(self.run_cmd(*command), 2)
+        state["stop"] = None
+        dc.save_state(self.folder, state)
+        self.assertEqual(self.run_cmd("run", "baseline", "--dry-run"), 0)
+        self.assertEqual(self.run_cmd("run", "v1", "--dry-run"), 2)
+
+    def test_approval_needs_a_terminal_and_records_the_new_fingerprint(self):
+        state = self.init()
+        self.assertEqual(self.run_cmd("approve-fingerprint"), 2)
+        state["fingerprint"]["harness"] = "old"
+        self.assertEqual(rr.approve(state, self.cfg, lambda changed, now: False), ["harness"])
+        self.assertEqual(state["fingerprint"]["harness"], "old")
+        rr.approve(state, self.cfg, lambda changed, now: True)
+        self.assertEqual(state["fingerprint"], rr.fingerprint(self.cfg))
+
+    def test_leak_check_and_analyze_input_use_training_rows_only(self):
+        state = self.init()
+        train, held = state["split"]["train"], state["split"]["heldout"]
+        for case in train + held:
+            for rep in range(3):
+                draft = self.folder / "baseline" / "drafts" / f"{case}_{rep}.md"
+                draft.parent.mkdir(parents=True, exist_ok=True)
+                draft.write_text(f"ABOUT THIS PET\ndraft {rep}", encoding="utf-8")
+                row = {"case": case, "rep": rep, "total": 50.0, "judged_subtotal": 50.0, "dimensions": {}, "rationales": {}, "quotes": {}, "shortfalls": {}, "claims": [], "flags": {}, "draft": f"drafts/{case}_{rep}.md"}
+                rr.append_jsonl(self.folder / "baseline" / "results.jsonl", row)
+        text = rr.build_analyze_input(self.folder, state)
+        for case in held:
+            self.assertNotIn(f"Case {case}", text)
+        self.assertIn(f"Case {train[0]}", text)
+        planted = text + f"\nsee {state['cases'][held[0]]['name']} too"
+        with self.assertRaisesRegex(rr.Refused, "held-out leak"):
+            rr.assert_no_leak(planted, state)
+        with self.assertRaisesRegex(rr.Refused, "held-out leak"):
+            rr.assert_no_leak(f"case {held[1]} mentioned", state)
+
+    def test_analyze_apply_and_the_planted_edit(self):
+        state = self.init()
+        for variant in ("baseline", "baseline-repeat"):
+            for case in state["cases"]:
+                for rep in range(3):
+                    draft = self.folder / variant / "drafts" / f"{case}_{rep}.md"
+                    draft.parent.mkdir(parents=True, exist_ok=True)
+                    draft.write_text("ABOUT THIS PET\nx", encoding="utf-8")
+                    row = {"case": case, "rep": rep, "total": 50.0, "judged_subtotal": 50.0, "unsupported_claims": 0.0, "dimensions": {}, "rationales": {}, "quotes": {}, "shortfalls": {}, "claims": [], "flags": {f: False for f in dc.FLAGS}, "draft": f"drafts/{case}_{rep}.md"}
+                    rr.append_jsonl(self.folder / variant / "results.jsonl", row)
+        state["calibrated"], state["floor"] = True, FLOOR
+        dc.save_state(self.folder, state)
+        proposal = {"behavior": "cut filler harder", "replacements": [{"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "- **Cut platitudes and filler, hard.**"}]}
+        with mock.patch.dict(os.environ, {"HC_PROPOSAL": json.dumps(proposal)}):
+            self.assertEqual(self.run_cmd("analyze"), 0)
+        self.assertEqual(self.run_cmd("apply"), 0)
+        state = dc.load_state(self.folder)
+        self.assertEqual((state["pending"], state["variants"]["v1"]["parent"]), ("v1", "baseline"))
+        self.assertIn("hard", (self.folder / "v1" / "change.patch").read_text(encoding="utf-8"))
+        self.assertEqual(self.run_cmd("analyze"), 2, "a pending variant blocks the next proposal")
+        self.assertEqual(self.run_cmd("plant"), 0)
+        self.assertIn("Add a vivid detail", (rr.plugin_root(self.folder, "planted") / "skills/adoption-profile-writing/SKILL.md").read_text(encoding="utf-8"))
+        self.assertEqual(dc.load_state(self.folder)["rounds"], [])
+
+    def test_refused_proposal_builds_nothing(self):
+        state = self.init()
+        state["calibrated"], state["floor"], state["proposal"] = True, FLOOR, "v1"
+        dc.save_state(self.folder, state)
+        bad = self.tmp / "bad.json"
+        bad.write_text(json.dumps({"replacements": [{"file": "scripts/check_draft.py", "old": "a", "new": "b"}]}), encoding="utf-8")
+        self.assertEqual(self.run_cmd("apply", "--proposal", str(bad)), 2)
+        self.assertNotIn("v1", dc.load_state(self.folder)["variants"])
+
+    def test_planted_variant_is_reverted_by_a_flag_without_a_round(self):
+        state = fake_state(variants={"baseline": {"reps": 3, "parent": None}, "planted": {"reps": 3, "parent": "baseline", "planted": True}})
+        outcome = dc.decide(rows(flat(70), flags={"serious_incident": 2}), rows(flat(60)), cases=CASES, heldout=HELD, floor=FLOOR)
+        self.assertEqual(outcome["result"], "revert")
+        self.assertEqual(state["rounds"], [])
+
+    def test_checkin_clears_fails_and_requires_the_unblinded_read(self):
+        state = self.init()
+        state["floor"], state["calibrated"] = FLOOR, True
+        state["stop"] = {"reason": "checkin-2", "terminal": False, "cleared": False}
+        dc.save_state(self.folder, state)
+        self.assertEqual(self.run_cmd("checkin", "--verdict", "pass"), 2)
+        out = self.folder / "checkins" / "round-2"
+        out.mkdir(parents=True)
+        (out / "result.json").write_text("{}", encoding="utf-8")
+        for variant in ("baseline",):
+            for case in state["cases"]:
+                for rep in range(3):
+                    rr.append_jsonl(self.folder / variant / "results.jsonl", {"case": case, "rep": rep, "total": 50.0, "unsupported_claims": 0.0})
+        self.assertEqual(self.run_cmd("checkin", "--verdict", "fail"), 0)
+        self.assertEqual(dc.load_state(self.folder)["stop"]["reason"], "checkin-failed")
+        self.assertEqual(self.run_cmd("checkin", "--verdict", "pass"), 2, "a failed check-in ends the loop")
+
+    def test_blind_packet_hides_the_key_and_unblind_waits_for_every_verdict(self):
+        state = self.init()
+        state["best"] = "baseline"
+        key_cases = state["split"]["heldout"]
+        for case in state["cases"]:
+            draft = self.folder / "baseline" / "drafts" / f"{case}_0.md"
+            draft.parent.mkdir(parents=True, exist_ok=True)
+            draft.write_text(f"draft of {case}", encoding="utf-8")
+            rr.append_jsonl(self.folder / "baseline" / "results.jsonl", {"case": case, "rep": 0, "draft": f"drafts/{case}_0.md"})
+        built = dc.build_packet(state, [], [], {"baseline": {c: f"orig {c}" for c in key_cases}}, 2)
+        self.assertEqual(len(built["pairs"]), dc.PAIRS)
+        key_file = {"key": built["key"], "sha256": dc.key_digest(built["key"])}
+        self.assertNotIn("baseline", dc.packet_markdown(built["pairs"], {c: "r" for c in state["cases"]}))
+        with self.assertRaisesRegex(dc.DecideError, "no verdict yet"):
+            dc.unblind(key_file, {"P1": "A", "P2": "B", "P3": "tie"})
+        got = dc.unblind(key_file, {"P1": "A", "P2": "B", "P3": "tie", "P4": "A"})
+        self.assertEqual(sum(got["tally"].values()), 4)
+        key_file["key"]["P1"]["A"] = "tampered"
+        with self.assertRaisesRegex(dc.DecideError, "changed"):
+            dc.unblind(key_file, {"P1": "A", "P2": "B", "P3": "tie", "P4": "A"})
+
+    def test_confirm_reports_held_out_only_without_fresh_records(self):
+        state = self.init()
+        state["best"] = "baseline"
+        dc.save_state(self.folder, state)
+        with mock.patch.dict(os.environ, {"HC_MODE": ""}):
+            self.assertEqual(self.run_cmd("confirm"), 0)
+        report = json.loads((self.folder / "confirm" / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(report["cases"]), 5)
+        self.assertIn("held-out cases only", report["note"])
+        self.assertEqual(report["gain"], 0.0)
+
+    def test_fresh_records_register_outside_the_split(self):
+        state = self.init()
+        record = self.tmp / "fresh.md"
+        record.write_text("# Zed\n\nShelter: Hollowbrook\n\nListing attributes:\n- Dogs: Good with Dogs\n", encoding="utf-8")
+        self.assertEqual(self.run_cmd("add-fresh", "zed", str(record)), 0)
+        state = dc.load_state(self.folder)
+        self.assertEqual(state["fresh"], ["zed"])
+        self.assertNotIn("zed", state["cases"])
+        self.assertIn("zed", rr.scope_cases(state, "heldout-fresh"))
+        self.assertNotIn("zed", rr.scope_cases(state, "all"))
+
+
+if __name__ == "__main__":
+    unittest.main()
