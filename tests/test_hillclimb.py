@@ -956,12 +956,49 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.decide_cmd("verdict", "--round", "0", "P1", "A", "--mark", "words in neither draft"), 2)
         self.assertEqual(self.decide_cmd("verdict", "--round", "0", "P1", "B", "--reason", "reads warmer", "--mark", "Jumps."), 0)
         path = self.folder / "checkins/round-0/verdicts.json"
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["P1"], {"choice": "B", "reason": "reads warmer", "marks": ["Jumps."]})
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["P1"], {"choice": "B", "reason": "reads warmer", "marks": ["Jumps."], "neither_ready": False})
         self.assertEqual(self.decide_cmd("packet", "--round", "0"), 2, "a packet is never overwritten")
         self.assertIn("P1", json.loads(path.read_text(encoding="utf-8")))
         self.verdicts()
         self.assertEqual(self.decide_cmd("unblind", "--round", "0"), 0)
         self.assertEqual(self.decide_cmd("verdict", "--round", "0", "P1", "A"), 2, "the key is open")
+
+    def test_a_trial_compares_one_edit_with_new_drafts_of_the_current_skill(self):
+        self.init_probe()
+        good, bad = self.tmp / "trial.json", self.tmp / "trial-bad.json"
+        good.write_text(json.dumps({"behavior": "b", "replacements": [{"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "- **Cut platitudes and filler, hard.**"}]}), encoding="utf-8")
+        bad.write_text(json.dumps({"replacements": [{"file": "scripts/check_draft.py", "old": "a", "new": "b"}]}), encoding="utf-8")
+        self.assertEqual(self.run_cmd("trial", "--proposal", str(good)), 2, "before the probe is read")
+        self.run_cmd("probe")
+        self.decide_cmd("packet", "--round", "0")
+        self.verdicts()
+        self.decide_cmd("unblind", "--round", "0")
+        self.run_cmd("checkin", "--verdict", "pass")
+        self.assertEqual(self.run_cmd("trial", "--proposal", str(bad)), 2)
+        self.assertNotIn("trials", dc.load_state(self.folder), "a refused edit leaves no trial")
+        self.assertEqual(self.run_cmd("trial", "--proposal", str(good), "--dry-run"), 0)
+        self.assertEqual(self.decide_cmd("packet", "--round", "1"), 2, "drafts are missing")
+        self.assertEqual(self.run_cmd("trial", "--proposal", str(good)), 0)
+        state = dc.load_state(self.folder)
+        self.assertEqual(state["trials"], [["trial-1-base", "trial-1-edit"]])
+        self.assertEqual([len(dc.read_rows(self.folder / n / "results.jsonl")) for n in state["trials"][0]], [4, 4])
+        self.assertEqual(rr.plugin_tree_hash(rr.plugin_root(self.folder, "trial-1-base")), state["variants"]["original"]["tree_hash"])
+        self.assertEqual(self.decide_cmd("packet", "--round", "1"), 0)
+        self.assertEqual(self.decide_cmd("packet", "--round", "2"), 2, "no such trial")
+        self.assertNotRegex((self.folder / "checkins/round-1/packet.md").read_text(encoding="utf-8"), "trial-")
+        for pair in ("P1", "P2", "P3", "P4"):
+            self.assertEqual(self.decide_cmd("verdict", "--round", "1", pair, "A", "--neither-ready"), 0)
+        self.assertEqual(self.decide_cmd("unblind", "--round", "1"), 0)
+        report = json.loads((self.folder / "checkins/round-1/trial-report.json").read_text(encoding="utf-8"))
+        self.assertEqual((sum(report["picks"].values()), report["neither_ready"]), (4, 4))
+        self.assertEqual(set(report["means"]), {"trial-1-base", "trial-1-edit"})
+        self.assertNotIn("readings", report)
+
+    def test_a_failed_probe_allows_no_trial(self):
+        state = self.init_probe()
+        state["stop"] = {"reason": "checkin-failed", "terminal": True, "cleared": False}
+        dc.save_state(self.folder, state)
+        self.assertEqual(self.run_cmd("trial", "--proposal", "x.json"), 2)
 
 
 class ProbeReportTests(unittest.TestCase):

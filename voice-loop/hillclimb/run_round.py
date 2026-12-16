@@ -7,6 +7,7 @@ Commands (all take `--corpus DIR --run NAME`):
     init                  copy the plugin, choose cases, split them once, fingerprint the harness
                           (with --dog: take those dogs instead, leave the split open, and stop for the probe)
     probe                 write and grade each dog once with the pinned model and once with a stronger one
+    trial --proposal FILE  before the split: one edit against new drafts of the current skill, on the same dogs
     approve-fingerprint   show what changed since init and record the new fingerprint (the operator runs it)
     run VARIANT           write and grade the missing (case, rep) pairs of a variant
     grade-texts           grade existing text for calibration: ideals, human profiles, an empty draft, pairs
@@ -925,6 +926,51 @@ def build_probe_copies(cfg: Config, folder: Path, state: dict[str, Any]) -> None
     dc.save_state(folder, state)
 
 
+def build_trial(cfg: Config, folder: Path, state: dict[str, Any], path: Path) -> list[str]:
+    """The trial's two variants, a copy of the current best and the edit; an unread trial is resumed."""
+    digest = file_digest(path)
+    trials = state.get("trials", [])
+    if trials and not (folder / "checkins" / f"round-{len(trials)}" / "result.json").is_file():
+        if state["variants"][trials[-1][1]].get("proposal_sha256") != digest:
+            raise Refused(f"trial {len(trials)} is not read yet: finish it before trying another edit")
+        return trials[-1]
+    number = len(trials) + 1
+    base, edit = f"trial-{number}-base", f"trial-{number}-edit"
+    try:
+        build_variant(cfg, folder, state, edit, json.loads(path.read_text(encoding="utf-8")), reps=1, proposal_sha256=digest)
+    except ed.EditRefused as error:
+        raise Refused(f"proposal refused: {error}") from error
+    copy_verified(cfg, folder, state, state["best"], plugin_root(folder, base))
+    new_variant(state, base, None, plugin_root(folder, base), reps=1)
+    shutil.copyfile(path, folder / edit / "proposal.json")
+    state.setdefault("trials", []).append([base, edit])
+    dc.save_state(folder, state)
+    return [base, edit]
+
+
+def cmd_trial(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
+    """Write and grade each dog once with the current skill and once with one edit. Prints no scores."""
+    stop = state.get("stop") or {}
+    if state["split"] or stop.get("reason") != "probe" or not stop.get("cleared"):
+        raise Refused("a trial runs only after a passed probe, while the split is open")
+    check_fingerprint(state, cfg)
+    if not args.proposal.is_file():
+        raise Refused(f"no proposal at {args.proposal}")
+    names = build_trial(cfg, folder, state, args.proposal)
+    cases = sorted(state["cases"])
+    done = sum(len(dc.read_rows(folder / name / "results.jsonl")) for name in names)
+    estimate = (2 * len(cases) - done) * draft_estimate(state)
+    print(f"{names[1]} against {names[0]}: {2 * len(cases) - done} drafts to write, estimated ${estimate:.2f} in all")
+    if spent(state) + estimate + state["reserve"] > state["cap"]:
+        raise Refused(f"the trial would pass the ${state['cap']:.2f} cap: ask the operator before raising it")
+    failed = sum(run_variant(cfg, folder, state, name, cases, dry_run=args.dry_run)["failed"] for name in names)
+    if failed:
+        print(f"{failed} drafts failed: run the same command again to retry them.")
+    elif not args.dry_run:
+        print(f"Next: `decide.py packet --round {len(state['trials'])}`.")
+    return 0
+
+
 def cmd_probe(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
     """Write and grade each probe dog once per model. Prints no scores, so the operator's read stays blind."""
     stop = state.get("stop") or {}
@@ -1168,6 +1214,9 @@ def build_parser() -> argparse.ArgumentParser:
     probe = sub.add_parser("probe")
     probe.add_argument("--case", help="one dog only, such as a first draft with the stronger model; the full probe reuses it")
     probe.add_argument("--dry-run", action="store_true")
+    trial = sub.add_parser("trial")
+    trial.add_argument("--proposal", required=True, type=Path, help="a JSON proposal: behavior, and replacements of file, old, and new")
+    trial.add_argument("--dry-run", action="store_true")
     sub.add_parser("approve-fingerprint")
     run = sub.add_parser("run")
     run.add_argument("variant")
@@ -1204,7 +1253,7 @@ def make_config(args: argparse.Namespace) -> Config:
 
 
 HANDLERS = {
-    "run": cmd_run, "probe": cmd_probe, "grade-texts": cmd_grade_texts, "add-fresh": cmd_add_fresh, "analyze": cmd_analyze, "apply": cmd_apply,
+    "run": cmd_run, "probe": cmd_probe, "trial": cmd_trial, "grade-texts": cmd_grade_texts, "add-fresh": cmd_add_fresh, "analyze": cmd_analyze, "apply": cmd_apply,
     "plant": cmd_plant, "checkin": cmd_checkin, "confirm": cmd_confirm, "spend": cmd_spend, "approve-fingerprint": cmd_approve,
 }  # fmt: skip
 

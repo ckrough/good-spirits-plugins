@@ -11,7 +11,8 @@ Commands (all take `--corpus DIR --run NAME`):
     unblind --round N               open the key once every pair has a verdict
 
 Round 0 is the probe: its pairs set the pinned model against the stronger one, and `unblind` also writes
-the probe report.
+the probe report. While the split is open, round N after it is trial N: one edit against new drafts of the
+current skill.
 """
 
 from __future__ import annotations
@@ -383,15 +384,26 @@ def blind_pairs(rng: random.Random, variants: tuple[str, str], cases: list[str],
     return {"pairs": pairs, "key": key}
 
 
-def build_probe_packet(state: dict[str, Any], drafts: dict[str, dict[str, str]]) -> dict[str, Any]:
-    """One blind pair per probe dog, the pinned model's draft against the stronger model's."""
+def open_split_variants(state: dict[str, Any], number: int) -> tuple[str, str]:
+    """The two variants a packet compares while the split is open: the probe's, or trial `number`'s."""
+    if number == PROBE_ROUND:
+        return PROBE_VARIANTS
+    trials = state.get("trials", [])
+    if not 1 <= number <= len(trials):
+        raise DecideError(f"no trial {number}: this run has no split yet, so a packet is the probe's (round 0) or a trial's")
+    first, second = trials[number - 1]
+    return first, second
+
+
+def build_open_packet(state: dict[str, Any], drafts: dict[str, dict[str, str]], variants: tuple[str, str], number: int) -> dict[str, Any]:
+    """One blind pair per dog, one variant's draft against the other's."""
     cases = sorted(state["cases"])
-    missing = [f"{name}/{case}" for name in PROBE_VARIANTS for case in cases if case not in drafts[name]]
+    missing = [f"{name}/{case}" for name in variants for case in cases if case not in drafts[name]]
     if missing:
-        raise DecideError(f"the probe is not finished: no scored draft for {', '.join(missing)}")
-    rng = random.Random(f"{state['seed']}-{PROBE_ROUND}")
+        raise DecideError(f"round {number} is not finished: no scored draft for {', '.join(missing)}")
+    rng = random.Random(f"{state['seed']}-{number}")
     rng.shuffle(cases)
-    return blind_pairs(rng, PROBE_VARIANTS, cases, drafts)
+    return blind_pairs(rng, variants, cases, drafts)
 
 
 def packet_markdown(pairs: list[dict[str, Any]], records: dict[str, str]) -> str:
@@ -430,11 +442,11 @@ def unblind(key_file: dict[str, Any], verdicts: dict[str, dict[str, Any]]) -> di
     return {"picks": picks, "tally": tally}
 
 
-def probe_report(picks: dict[str, str], key: dict[str, Any], rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-    """The operator's blind picks beside the grader's totals, and each row of the spec's table that applies.
+def compare_picks(picks: dict[str, str], key: dict[str, Any], rows: dict[str, list[dict[str, Any]]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Each blind pick beside the grader's totals, and the picks per variant.
 
-    `rows` maps each probe variant to its scored rows, one draft per dog. A pair is a grader tie when the
-    two totals are within `TIE_POINTS`.
+    `rows` maps each of the two variants to its scored rows, one draft per dog. A pair is a grader tie when
+    the two totals are within `TIE_POINTS`.
     """
     by_case = {name: {r["case"]: r for r in found} for name, found in rows.items()}
     pairs = []
@@ -451,6 +463,27 @@ def probe_report(picks: dict[str, str], key: dict[str, Any], rows: dict[str, lis
             label = "grader tie" if abs(lead) <= TIE_POINTS else "agree" if lead > 0 else "against"
         detail = {name: {k: by_case[name][case][k] for k in ("total", "unsupported_claims", "flags")} for name in rows}
         pairs.append({"pair": pair, "case": case, "pick": pick, "label": label, "drafts": detail})
+    return pairs, counts
+
+
+def trial_report(picks: dict[str, str], key: dict[str, Any], rows: dict[str, list[dict[str, Any]]], verdicts: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """A trial's picks, how many pairs had no publishable draft, and each side's mean score, claims, and flags."""
+    pairs, counts = compare_picks(picks, key, rows)
+    means = {
+        name: {
+            "total": round(statistics.mean(r["total"] for r in found), 2),
+            "unsupported_claims": round(statistics.mean(r["unsupported_claims"] for r in found), 3),
+            "flags": flag_counts(found),
+        }
+        for name, found in rows.items()
+    }
+    neither = sum(1 for v in verdicts.values() if v.get("neither_ready"))
+    return {"pairs": pairs, "picks": {k: n for k, n in counts.items() if n}, "neither_ready": neither, "means": means}
+
+
+def probe_report(picks: dict[str, str], key: dict[str, Any], rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """The probe's picks beside the grader's totals, and each row of the spec's table that applies."""
+    pairs, counts = compare_picks(picks, key, rows)
     labels = [p["label"] for p in pairs]
     readings = []
     if labels.count("grader tie") >= 2:
@@ -540,10 +573,9 @@ def cmd_packet(folder: Path, args: argparse.Namespace) -> int:
         raise DecideError(f"round {args.round} already has a packet: a new one would erase its verdicts")
     every = {**state["cases"], **state.get("fresh_cases", {})}
     corpus_records = {case: Path(info["record"]).read_text(encoding="utf-8") for case, info in every.items()}
-    if args.round == PROBE_ROUND:
-        built = build_probe_packet(state, {name: _drafts(folder, name) for name in PROBE_VARIANTS})
-    elif not state["split"]:
-        raise DecideError("this run has no split yet: only the probe's packet, round 0, can be built")
+    if not state["split"]:
+        variants = open_split_variants(state, args.round)
+        built = build_open_packet(state, {name: _drafts(folder, name) for name in variants}, variants, args.round)
     else:
         built = build_packet(state, {name: _drafts(folder, name) for name in {state["best"], "baseline"}}, args.round)
     out.mkdir(parents=True, exist_ok=True)
@@ -579,7 +611,7 @@ def cmd_verdict(folder: Path, args: argparse.Namespace) -> int:
         if not squash(mark) or not any(squash(mark) in squash(text) for text in pairs[args.pair].values()):
             raise DecideError(f"the marked line {mark!r} is in neither draft of {args.pair}")
     verdicts = json.loads(path.read_text(encoding="utf-8"))
-    verdicts[args.pair] = {"choice": args.choice, "reason": args.reason, "marks": args.mark}
+    verdicts[args.pair] = {"choice": args.choice, "reason": args.reason, "marks": args.mark, "neither_ready": args.neither_ready}
     path.write_text(json.dumps(verdicts, indent=2) + "\n", encoding="utf-8")
     return 0
 
@@ -590,11 +622,15 @@ def cmd_unblind(folder: Path, args: argparse.Namespace) -> int:
     if not (out / "key.sealed.json").is_file():
         raise DecideError("no packet for that round: run `packet` first")
     key_file = json.loads((out / "key.sealed.json").read_text(encoding="utf-8"))
-    result = unblind(key_file, json.loads((out / "verdicts.json").read_text(encoding="utf-8")))
-    if args.round == PROBE_ROUND:
-        report = probe_report(result["picks"], key_file["key"], {name: _variant_rows(folder, name) for name in PROBE_VARIANTS})
-        (out / "probe-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        result = {**result, "probe": report}
+    verdicts = json.loads((out / "verdicts.json").read_text(encoding="utf-8"))
+    result = unblind(key_file, verdicts)
+    state = load_state(folder)
+    if not state["split"]:
+        rows = {name: _variant_rows(folder, name) for name in open_split_variants(state, args.round)}
+        probe = args.round == PROBE_ROUND
+        report = probe_report(result["picks"], key_file["key"], rows) if probe else trial_report(result["picks"], key_file["key"], rows, verdicts)
+        (out / ("probe-report.json" if probe else "trial-report.json")).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        result = {**result, "report": report}
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
     return 0
@@ -619,6 +655,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("choice", choices=("A", "B", "tie"))
             p.add_argument("--reason", default="", help="why, in the operator's words")
             p.add_argument("--mark", action="append", default=[], help="a line from either draft to change or keep; repeatable")
+            p.add_argument("--neither-ready", action="store_true", help="the pick is the closer one, but neither draft is ready to publish")
     args = parser.parse_args(argv)
     try:
         return COMMANDS[args.command](run_dir(args.corpus, args.run), args)

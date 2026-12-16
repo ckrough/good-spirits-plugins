@@ -64,7 +64,12 @@ Steps 1 to 6 are built, against the spec's first version. The smoke run then sho
    - `voice-loop/README.md` gains the probe's commands.
    - If the operator stops after the probe, steps 8 to 11 are dropped, and the operator decides whether the built tool merges.
 
-Steps 8 to 11 are planned again after the probe, with another architect review. They start from these points:
+   **After the probe: one-edit trials.** The probe passed, with three of four dogs left without a publishable draft and one named cause: passive voice, and negative phrasing where positive would do. The operator approved testing that one edit on the same four dogs before steps 8 to 11 are built.
+   - `trial --proposal` runs only after a passed probe while the split is open. It builds `trial-N-base`, a copy of the current best, and `trial-N-edit`, under the same rules as `apply`, and writes one draft per dog with each. An unread trial is resumed, never replaced.
+   - Trial N is round N of `packet`, `verdict`, and `unblind`. `verdict --neither-ready` records that neither draft is publishable. The trial report gives the picks, that count, and each side's mean score, claims, and flags.
+   - A trial keeps nothing. It reuses dogs the operator has read, so it shows whether an edit is worth a round, not that it works.
+
+Steps 8 to 11 are planned again after the trials, with another architect review. They start from these points:
 
 8. **The draw, roles, and split.** A `draw` command makes one seeded draw for the remaining dogs, by share of restricted dogs, leaving out corpus dogs, and stores the seed, pool hash, and order in the corpus. Each dog is learning, held-out, guard, or confirm. The 4 probe dogs divide 2 and 2. `run` covers 8 real dogs and 5 guards at 2 drafts, and refuses a confirm dog.
 9. **The decision.** The first `decide` applies the guards and returns `revert` or `read`; `packet` refuses anything but `read`; `decide` after `unblind` counts the picks and closes the round. `run_round.py` writes missing unread drafts before `packet`, and guards compare drafts 0 and 1 only. Check-ins need no packet, and compare claims and grader score with the original. Removed, with their tests: the redraw path, the score-gain rule, `grade-texts`, the calibration controls, `add-fresh`, and the `heldout-fresh` scope.

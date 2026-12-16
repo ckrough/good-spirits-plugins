@@ -114,6 +114,7 @@ Each run lives in `voice-loop/corpus/hillclimb/<run>/`. Every command takes `--c
 3. `decide.py packet --round 0`, read the pairs with each record in view, then `decide.py verdict --round 0 P1 A|B|tie --reason "<why>" --mark "<line>"` for each pair. `--mark` repeats, and takes a line from either draft.
 4. `decide.py unblind --round 0`: opens the key and writes `checkins/round-0/probe-report.json`, the picks beside the grader's scores. Verdicts can no longer change.
 5. `checkin --verdict pass|fail`: `fail` ends the loop. After `pass` the run still waits for its split, which the round commands below do not yet make for real dogs.
+6. `trial --proposal <file>`, after a passed probe: tests one edit, written by hand or by the operator, on the same dogs. It writes one new draft per dog with the current skill and one with the edit, under the same edit rules as `apply`, and prints no scores. Trial N is round N of `packet`, `verdict`, and `unblind`, which writes `checkins/round-N/trial-report.json`. Add `--neither-ready` to a verdict when the pick is only the closer of two drafts you would not publish. A trial keeps nothing: the operator decides what to do with the edit.
 
 Order of commands for a run on the built-in cases (`run_round.py` unless named):
 
