@@ -881,16 +881,17 @@ def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
     """Create the run: copy the plugin, choose the cases, fingerprint the harness.
 
     The built-in cases are split at once. With `--dog` the split stays open and the run stops for the probe.
-    With `--after-probe` the dogs and the spending come from an earlier run, and its passed probe stands.
+    With `--after-probe` an earlier run's passed probe stands and its spending carries over, and so do its dogs
+    unless `--dog` names new ones.
     """
     if (folder / "_state.json").is_file():
         raise Refused("the run exists: the split is recorded and never redrawn")
     check_corpus_ignored(Path(args.corpus))
-    if args.after_probe and (args.dog or args.shelter or args.draw_seed is not None):
-        raise Refused("--after-probe takes its dogs from the earlier run: leave out --dog, --shelter, and --draw-seed")
+    if args.after_probe and not args.dog and (args.shelter or args.draw_seed is not None):
+        raise Refused("--after-probe without --dog takes its dogs from the earlier run: leave out --shelter and --draw-seed")
     shelters = dict(s.split("=", 1) for s in args.shelter)
     earlier = probed_run(Path(args.corpus), args.after_probe) if args.after_probe else None
-    if earlier:
+    if earlier and not args.dog:
         cases = earlier["cases"]
     else:
         cases = dog_cases(args, shelters) if args.dog else built_in_cases(cfg, Path(args.corpus), shelters)
@@ -905,7 +906,7 @@ def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
     }  # fmt: skip
     folder.mkdir(parents=True)
     if real_dogs:
-        state["draw_seed"] = earlier["draw_seed"] if earlier else args.draw_seed
+        state["draw_seed"] = earlier["draw_seed"] if earlier and not args.dog else args.draw_seed
         state["stop"] = {"reason": "probe", "terminal": False, "cleared": bool(earlier)}
         if earlier:
             state["after_probe"] = args.after_probe
@@ -1234,7 +1235,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--shelter", action="append", default=[], metavar="ID=NAME")
     init.add_argument("--dog", action="append", default=[], metavar="ID=RECORD", help="a real dog by pseudonym, in place of the built-in cases; repeatable")
     init.add_argument("--draw-seed", type=int, help="the seed the --dog dogs were drawn with")
-    init.add_argument("--after-probe", metavar="RUN", help="reuse the dogs, records, and spending of a run whose probe passed, with the skill as it is now")
+    init.add_argument("--after-probe", metavar="RUN", help="reuse the dogs, records, and spending of a run whose probe passed, with the skill as it is now; add --dog and --draw-seed to use new dogs")
     probe = sub.add_parser("probe")
     probe.add_argument("--case", help="one dog only, such as a first draft with the stronger model; the full probe reuses it")
     probe.add_argument("--dry-run", action="store_true")
