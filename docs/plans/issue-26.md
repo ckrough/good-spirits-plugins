@@ -41,6 +41,11 @@ The operator's child-limit rule, adopted outside the loop after trial 1: all fou
 - `plugins/adoption-profile-writing/evals/case-marlow/graders/placement-adults-no-cats.md`
 - `plugins/adoption-profile-writing/changelog.d/26.bugfix.md`
 
+The present-tense edit, adopted by the operator after the second one-edit trial, where they picked it blind for all four dogs. It changes `SKILL.md` and `references/profile-template.md` above, and:
+
+- `plugins/adoption-profile-writing/skills/adoption-profile-writing/references/worked-example.md`
+- `plugins/adoption-profile-writing/changelog.d/26.feature.md`
+
 ## Work order
 
 1. **`decide.py` with tests.** Pure functions, then a thin command line (`calibrate`, `decide`, `packet`, `unblind`).

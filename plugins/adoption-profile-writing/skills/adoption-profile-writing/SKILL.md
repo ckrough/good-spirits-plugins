@@ -49,7 +49,7 @@ This is an editorial decision, not a research finding. No study measures how man
 
 #### One occurrence is not a pattern
 
-A behavior recorded once is not yet a description of the animal, and publishing it describes a dog who does not exist. A dog frightened during one thunderstorm has told you about one thunderstorm. Look for recurrence before you write, and when a claim rests on a single entry that nothing else in the record echoes, leave it out.
+A behavior recorded once is not yet a description of the animal, and publishing it describes a dog who does not exist. A dog frightened during one thunderstorm has told you about one thunderstorm. Look for recurrence before you write, and when a struggle rests on a single entry that nothing else in the record echoes, leave it out. A good behavior may rest on one entry when nothing in the record contradicts it.
 
 This rule cuts anecdotes from a card. It is not an instruction to audit the card for a missing line.
 
@@ -151,7 +151,7 @@ Write the behavior the way a person without training would say it, at about an e
 | Barked at strangers from his kennel at intake; now approaches people on walks | Barked at new people when he arrived, and now walks right up to them on walks. |
 | Resource guards food and high-value treats | Likes to eat in peace, and may growl if someone reaches toward his bowl. |
 
-Shelter place and routine names (kennel, run, play yard, playgroup, quiet room, intake, and the shelter's own location names) are shelter vocabulary too, and readers outside the shelter do not use them (Humane World for Animals, 2025, p. 19, "Avoid shelter jargon"). The card still names where each behavior was seen, in adopter words, because the rule that a card gives an observation and not a prediction depends on the setting.
+Shelter place and routine names (kennel, run, play yard, playgroup, quiet room, intake, and the shelter's own location names) are shelter vocabulary too, and readers outside the shelter do not use them (Humane World for Animals, 2025, p. 19, "Avoid shelter jargon"). Describe a good behavior by the kind of place or moment it belongs to ("indoors," "on walks," "in a group of dogs"), and leave "at the shelter" off it: the reader is picturing life with the animal, not a visit to a building. A struggle still names where it was seen, in adopter words, because a struggle seen only at the shelter may not follow the animal home.
 
 | The record's words | What gets published |
 |---|---|
@@ -194,7 +194,7 @@ An arrival fact with no reason behind it ("came to the shelter with his brother"
 
 #### Disclose the observation, not the prediction
 
-A behavior seen at the shelter or in foster is a fact about that setting. Writing it as a property the animal carries into the reader's home is a prediction, and the prediction is usually wrong. In the study behind this rule, a shelter assessment of resource guarding was right 47.4% of the time: more than half of the dogs flagged as guarders by staff or by their surrendering owner did not guard in their adoptive homes. The behavior is worth publishing, and the forecast built on it is not.
+This rule is about struggles and about promises. A struggle seen at the shelter or in foster is a fact about that setting. Writing it as a property the animal carries into the reader's home is a prediction, and the prediction is usually wrong. In the study behind this rule, a shelter assessment of resource guarding was right 47.4% of the time: more than half of the dogs flagged as guarders by staff or by their surrendering owner did not guard in their adoptive homes. The behavior is worth publishing, and the forecast built on it is not.
 
 | Keep | Cut |
 |---|---|
@@ -266,7 +266,7 @@ The research finding these rest on is counterintuitive: emotional, anthropomorph
   | A reason or feeling supplied | "He barks at the door because he wants to keep you safe" | That he barks when someone knocks, and no reason |
   | A setting moved | "He trots beside you off leash on the trail" | Trotting beside his walker on leash; off leash only in a fenced yard |
 
-  A behavior seen once is reported as something that happened ("she has curled up in a stranger's lap at an adoption event"), not as what she does. Frequency and speed words make the same slip in one word: "often," "usually," "whenever," "always," "every time," and "quickly" each need entries that repeat the behavior. "He snarls at that dog whenever they meet" from one snarl, or "picks up new cues quickly" from one good training session, says more than the record does; write what happened ("he has snarled at one dog") or leave the word out. When the record is thin, the card is short, not padded.
+  Write a good behavior in the present tense, as what the animal does, even when one entry shows it: "she curls up in laps," not "she has curled up in a stranger's lap at an adoption event." Do this only when no entry contradicts it. A struggle seen once is written as something that happened, and so is how the animal has done with children or cats. Frequency and speed words make the same slip in one word: "often," "usually," "whenever," "always," "every time," and "quickly" each need entries that repeat the behavior. "He snarls at that dog whenever they meet" from one snarl, or "picks up new cues quickly" from one good training session, says more than the record does; write what happened ("he has snarled at one dog") or leave the word out. When the record is thin, the card is short, not padded.
 
   A struggle keeps the strength the record gives it, judged against the latest entry on that behavior. You may leave a detail out; what you do write about a struggle must not say less than the record, or the opposite of it:
 
