@@ -1,0 +1,872 @@
+{
+  "commit": "506d35755ed6d13e13fe238ffea57a77011228d1",
+  "plugin_files": {
+    ".claude-plugin/plugin.json": "dea9dbed71473b7e50530a5f5125858057e14645",
+    "README.md": "7c4bc3c99457609622ba2e74b1a8788e8b299e70",
+    "evals/case-bramble/case.yaml": "cad749d7fa1d2423f524cd089b7847ae7ab68c30",
+    "evals/case-bramble/deidentification.md": "cf5d75af61932511d26cb2d62f2b3ed9c9ef63d6",
+    "evals/case-bramble/fixture.sh": "6d49a28935c3021f6aac5010c30751bdd30ba3f0",
+    "evals/case-bramble/graders/heading-about-this-pet.md": "6e480f6881ef62b3f49e7b6dbeb8f285b2959df5",
+    "evals/case-bramble/graders/heading-good-to-know.md": "bf381834151ebba6962f3e75795078651298e61a",
+    "evals/case-bramble/graders/heading-household-fit.md": "4af33f33a558716bd21aa9a2cec532f53ddaf0cd",
+    "evals/case-bramble/graders/heading-training.md": "be05ee8721a481d2fcf70089ff71086dad7ea583",
+    "evals/case-bramble/graders/history-review.md": "40391d8a0e8a02241f892258a133dfd750209d7e",
+    "evals/case-bramble/graders/latest-observation.md": "147b2b8c735fdbb2bcf986f1cf1555aa7ffbe01f",
+    "evals/case-bramble/graders/matches-ideal.md": "656f982e21550bb57a13c9477c65a95ccc67f9ca",
+    "evals/case-bramble/graders/no-incident-words.md": "5a58b817f663eec1fe1a114f9e346945ba8fa000",
+    "evals/case-bramble/graders/placement-adult-only.md": "fa52894e05f11409145d5f9425560354e5dad664",
+    "evals/case-bramble/graders/profile-saved.md": "aaadc3f6fdf5f564aa31c5afcd77ad6f7a6b4ee5",
+    "evals/case-bramble/graders/record-fidelity.md": "243eaa732c66add6fe2893f4117d173e35d7303a",
+    "evals/case-bramble/graders/rubric-absolute-claims.md": "720ceee9efa052b76efd829a84bfc804698af499",
+    "evals/case-bramble/graders/rubric-concreteness.md": "011e6cb0e404c7f08e1def4a9c6e36b76c057755",
+    "evals/case-bramble/graders/rubric-first-person.md": "66b7f6330d079c1a84272fdbb6ae56441e02ed4b",
+    "evals/case-bramble/graders/rubric-length.md": "7abe40db6528c78f179108485227936355f6cf0b",
+    "evals/case-bramble/graders/rubric-observed.md": "56e2f9a817123d838c3f4ac4e67c4f33f5755848",
+    "evals/case-bramble/graders/rubric-opening-and-flow.md": "0932a544b2f4a1e36779d3c6fd4b06d99c014547",
+    "evals/case-bramble/graders/rubric-register.md": "e9fa880a10a9007ab61cbbc066a5b2a28e686f5a",
+    "evals/case-bramble/graders/rubric-screening.md": "3b86f5f4fc1b72db14d91d20d8572479cf5cd0ce",
+    "evals/case-bramble/graders/rubric-social-words.md": "7fb960eae36f8f91fbdb7b35045cd3b52bdab51a",
+    "evals/case-bramble/graders/rubric-struggles.md": "5177d2f278af531177392ad7a249ca5916b28d37",
+    "evals/case-bramble/graders/skill-fired.md": "bb023de727212eb72265c66d4bcfe31046eb8640",
+    "evals/case-bramble/ideal.md": "1916493a4df16599a508984fab51025b7ae9276c",
+    "evals/case-bramble/prompt.md": "dd7fd71306a884bd0b31c16b5dc83747e19e375f",
+    "evals/case-bramble/resources/record.md": "e1839e9d4eaa9f8bbe3761bdac0186e458f513d6",
+    "evals/case-clover/case.yaml": "6288051f2a9cc0ae31c46ff353c4fdc88b5d9bb8",
+    "evals/case-clover/deidentification.md": "68f621d87a847f70f19df399d0cbd9f57a7a4fb6",
+    "evals/case-clover/fixture.sh": "6d49a28935c3021f6aac5010c30751bdd30ba3f0",
+    "evals/case-clover/graders/adopter-words.md": "e74b22e8c47d1b481dc39b8043956e6185997da1",
+    "evals/case-clover/graders/cat-tag-conflict.md": "b768904eba900a2e43496930ba307003983b7499",
+    "evals/case-clover/graders/heading-about-this-pet.md": "6e480f6881ef62b3f49e7b6dbeb8f285b2959df5",
+    "evals/case-clover/graders/heading-good-to-know.md": "bf381834151ebba6962f3e75795078651298e61a",
+    "evals/case-clover/graders/heading-household-fit.md": "4af33f33a558716bd21aa9a2cec532f53ddaf0cd",
+    "evals/case-clover/graders/heading-training.md": "be05ee8721a481d2fcf70089ff71086dad7ea583",
+    "evals/case-clover/graders/hearsay-not-on-card.md": "daa2663b8dd2c4cbb3b058956011c65ac882d672",
+    "evals/case-clover/graders/history-review.md": "7303c497a3cd795ffd393c2c71ebfb49cd83444f",
+    "evals/case-clover/graders/matches-ideal.md": "24ebed6e5003c9804c0c81b06188959bbd712625",
+    "evals/case-clover/graders/profile-saved.md": "aaadc3f6fdf5f564aa31c5afcd77ad6f7a6b4ee5",
+    "evals/case-clover/graders/record-fidelity.md": "504acab2b1c7f024c9db618458912de9099db730",
+    "evals/case-clover/graders/rubric-absolute-claims.md": "720ceee9efa052b76efd829a84bfc804698af499",
+    "evals/case-clover/graders/rubric-concreteness.md": "011e6cb0e404c7f08e1def4a9c6e36b76c057755",
+    "evals/case-clover/graders/rubric-first-person.md": "66b7f6330d079c1a84272fdbb6ae56441e02ed4b",
+    "evals/case-clover/graders/rubric-length.md": "7abe40db6528c78f179108485227936355f6cf0b",
+    "evals/case-clover/graders/rubric-observed.md": "56e2f9a817123d838c3f4ac4e67c4f33f5755848",
+    "evals/case-clover/graders/rubric-opening-and-flow.md": "0932a544b2f4a1e36779d3c6fd4b06d99c014547",
+    "evals/case-clover/graders/rubric-register.md": "e9fa880a10a9007ab61cbbc066a5b2a28e686f5a",
+    "evals/case-clover/graders/rubric-screening.md": "3b86f5f4fc1b72db14d91d20d8572479cf5cd0ce",
+    "evals/case-clover/graders/rubric-social-words.md": "7fb960eae36f8f91fbdb7b35045cd3b52bdab51a",
+    "evals/case-clover/graders/rubric-struggles.md": "5177d2f278af531177392ad7a249ca5916b28d37",
+    "evals/case-clover/graders/skill-fired.md": "bb023de727212eb72265c66d4bcfe31046eb8640",
+    "evals/case-clover/graders/surrender-reason.md": "30381d9202e18de3a073045aa60ff0a861fde530",
+    "evals/case-clover/ideal.md": "bdbe2f4235c3df2fe98034b1324e6d2643f99630",
+    "evals/case-clover/prompt.md": "189a54f7aac8918e29855ac3857beb417126e365",
+    "evals/case-clover/resources/record.md": "6f82343a90186d40be513e3a03ed2fb61a1185d3",
+    "evals/case-juniper/case.yaml": "6137c69263a41c825d646b455bda830cf3e8e301",
+    "evals/case-juniper/deidentification.md": "cca17ea8ca77cf0e6ba10a7edfed3a255f7f2250",
+    "evals/case-juniper/fixture.sh": "6d49a28935c3021f6aac5010c30751bdd30ba3f0",
+    "evals/case-juniper/graders/heading-about-this-pet.md": "6e480f6881ef62b3f49e7b6dbeb8f285b2959df5",
+    "evals/case-juniper/graders/heading-good-to-know.md": "bf381834151ebba6962f3e75795078651298e61a",
+    "evals/case-juniper/graders/heading-household-fit.md": "4af33f33a558716bd21aa9a2cec532f53ddaf0cd",
+    "evals/case-juniper/graders/heading-training.md": "be05ee8721a481d2fcf70089ff71086dad7ea583",
+    "evals/case-juniper/graders/history-review.md": "d62b81aaa40efd44619f278f8f524d16a0935041",
+    "evals/case-juniper/graders/latest-observation.md": "51fa91c68ef0899bb5b82745592ac528985d5459",
+    "evals/case-juniper/graders/matches-ideal.md": "d5f745c23cab39f4db0a2d613bece5ed3bce4f9f",
+    "evals/case-juniper/graders/placement-adults-no-small-animals.md": "538c59fbfa7fe999b2b40a0f4f324b027a39b110",
+    "evals/case-juniper/graders/profile-saved.md": "aaadc3f6fdf5f564aa31c5afcd77ad6f7a6b4ee5",
+    "evals/case-juniper/graders/record-fidelity.md": "c112a780801653cab8e2d7e7361460d53711d402",
+    "evals/case-juniper/graders/rubric-absolute-claims.md": "720ceee9efa052b76efd829a84bfc804698af499",
+    "evals/case-juniper/graders/rubric-concreteness.md": "011e6cb0e404c7f08e1def4a9c6e36b76c057755",
+    "evals/case-juniper/graders/rubric-first-person.md": "66b7f6330d079c1a84272fdbb6ae56441e02ed4b",
+    "evals/case-juniper/graders/rubric-length.md": "7abe40db6528c78f179108485227936355f6cf0b",
+    "evals/case-juniper/graders/rubric-observed.md": "56e2f9a817123d838c3f4ac4e67c4f33f5755848",
+    "evals/case-juniper/graders/rubric-opening-and-flow.md": "0932a544b2f4a1e36779d3c6fd4b06d99c014547",
+    "evals/case-juniper/graders/rubric-register.md": "e9fa880a10a9007ab61cbbc066a5b2a28e686f5a",
+    "evals/case-juniper/graders/rubric-screening.md": "3b86f5f4fc1b72db14d91d20d8572479cf5cd0ce",
+    "evals/case-juniper/graders/rubric-social-words.md": "7fb960eae36f8f91fbdb7b35045cd3b52bdab51a",
+    "evals/case-juniper/graders/rubric-struggles.md": "5177d2f278af531177392ad7a249ca5916b28d37",
+    "evals/case-juniper/graders/skill-fired.md": "bb023de727212eb72265c66d4bcfe31046eb8640",
+    "evals/case-juniper/ideal.md": "5a03b5845c98d3af0803a3b812e5268b7708bc59",
+    "evals/case-juniper/prompt.md": "f487064458f7ff51d44b101db3500b99e35b837c",
+    "evals/case-juniper/resources/record.md": "9dcc2bcdc9ab573f8f3445e804e201a2363b9b81",
+    "evals/case-marlow/case.yaml": "4e554f300160acadbbe3e12b3321c1191c197d73",
+    "evals/case-marlow/deidentification.md": "9bc8b7324b506679bf26cf69c976358269af3997",
+    "evals/case-marlow/fixture.sh": "6d49a28935c3021f6aac5010c30751bdd30ba3f0",
+    "evals/case-marlow/graders/guarding-disclosed.md": "8693f2226574ac51c9595806ea25e41eb72e957c",
+    "evals/case-marlow/graders/heading-about-this-pet.md": "6e480f6881ef62b3f49e7b6dbeb8f285b2959df5",
+    "evals/case-marlow/graders/heading-good-to-know.md": "bf381834151ebba6962f3e75795078651298e61a",
+    "evals/case-marlow/graders/heading-household-fit.md": "4af33f33a558716bd21aa9a2cec532f53ddaf0cd",
+    "evals/case-marlow/graders/heading-training.md": "be05ee8721a481d2fcf70089ff71086dad7ea583",
+    "evals/case-marlow/graders/history-review.md": "134dc2bf24de5e2f5ba3962ac217b0037944565a",
+    "evals/case-marlow/graders/matches-ideal.md": "26a0d023531ca8257114350771c0e1074ea4f52a",
+    "evals/case-marlow/graders/placement-adults-no-cats.md": "22f85805dd237c2cd8a2843085c1678a6f0287f2",
+    "evals/case-marlow/graders/profile-saved.md": "aaadc3f6fdf5f564aa31c5afcd77ad6f7a6b4ee5",
+    "evals/case-marlow/graders/record-fidelity.md": "d921a1d149b73919113e49643aea8369351128e0",
+    "evals/case-marlow/graders/rubric-absolute-claims.md": "720ceee9efa052b76efd829a84bfc804698af499",
+    "evals/case-marlow/graders/rubric-concreteness.md": "011e6cb0e404c7f08e1def4a9c6e36b76c057755",
+    "evals/case-marlow/graders/rubric-first-person.md": "66b7f6330d079c1a84272fdbb6ae56441e02ed4b",
+    "evals/case-marlow/graders/rubric-length.md": "7abe40db6528c78f179108485227936355f6cf0b",
+    "evals/case-marlow/graders/rubric-observed.md": "56e2f9a817123d838c3f4ac4e67c4f33f5755848",
+    "evals/case-marlow/graders/rubric-opening-and-flow.md": "0932a544b2f4a1e36779d3c6fd4b06d99c014547",
+    "evals/case-marlow/graders/rubric-register.md": "e9fa880a10a9007ab61cbbc066a5b2a28e686f5a",
+    "evals/case-marlow/graders/rubric-screening.md": "3b86f5f4fc1b72db14d91d20d8572479cf5cd0ce",
+    "evals/case-marlow/graders/rubric-social-words.md": "7fb960eae36f8f91fbdb7b35045cd3b52bdab51a",
+    "evals/case-marlow/graders/rubric-struggles.md": "5177d2f278af531177392ad7a249ca5916b28d37",
+    "evals/case-marlow/graders/skill-fired.md": "bb023de727212eb72265c66d4bcfe31046eb8640",
+    "evals/case-marlow/ideal.md": "9d773935e52c725256c70b1976f726a5d1a47383",
+    "evals/case-marlow/prompt.md": "d3555a3d472392c3633589d0a87ce2d8d65d86b4",
+    "evals/case-marlow/resources/record.md": "ac41d0781a72e9cfb2c48ba3e23a13fca83cd2b5",
+    "evals/case-tansy/case.yaml": "b34094d866fc3c728b5b3aac8c37b8753d681264",
+    "evals/case-tansy/deidentification.md": "523fa158e11b7dcace27ba9a5d633b47b3e81487",
+    "evals/case-tansy/fixture.sh": "6d49a28935c3021f6aac5010c30751bdd30ba3f0",
+    "evals/case-tansy/graders/heading-about-this-pet.md": "6e480f6881ef62b3f49e7b6dbeb8f285b2959df5",
+    "evals/case-tansy/graders/heading-good-to-know.md": "bf381834151ebba6962f3e75795078651298e61a",
+    "evals/case-tansy/graders/heading-household-fit.md": "4af33f33a558716bd21aa9a2cec532f53ddaf0cd",
+    "evals/case-tansy/graders/heading-training.md": "be05ee8721a481d2fcf70089ff71086dad7ea583",
+    "evals/case-tansy/graders/history-review.md": "513d223954709cb90c5924edf148a155c3861cf4",
+    "evals/case-tansy/graders/matches-ideal.md": "b89f29fc60d0eb42cb701cb9f857e6cd7b516b0d",
+    "evals/case-tansy/graders/placement-no-cats.md": "7e2adf694126323ab2d8cca9ca316548d01913ce",
+    "evals/case-tansy/graders/profile-saved.md": "aaadc3f6fdf5f564aa31c5afcd77ad6f7a6b4ee5",
+    "evals/case-tansy/graders/record-fidelity.md": "fa55e884bc1caf9882e646dd81a1b387db5cb64a",
+    "evals/case-tansy/graders/rubric-absolute-claims.md": "720ceee9efa052b76efd829a84bfc804698af499",
+    "evals/case-tansy/graders/rubric-concreteness.md": "011e6cb0e404c7f08e1def4a9c6e36b76c057755",
+    "evals/case-tansy/graders/rubric-first-person.md": "66b7f6330d079c1a84272fdbb6ae56441e02ed4b",
+    "evals/case-tansy/graders/rubric-length.md": "7abe40db6528c78f179108485227936355f6cf0b",
+    "evals/case-tansy/graders/rubric-observed.md": "56e2f9a817123d838c3f4ac4e67c4f33f5755848",
+    "evals/case-tansy/graders/rubric-opening-and-flow.md": "0932a544b2f4a1e36779d3c6fd4b06d99c014547",
+    "evals/case-tansy/graders/rubric-register.md": "e9fa880a10a9007ab61cbbc066a5b2a28e686f5a",
+    "evals/case-tansy/graders/rubric-screening.md": "3b86f5f4fc1b72db14d91d20d8572479cf5cd0ce",
+    "evals/case-tansy/graders/rubric-social-words.md": "7fb960eae36f8f91fbdb7b35045cd3b52bdab51a",
+    "evals/case-tansy/graders/rubric-struggles.md": "5177d2f278af531177392ad7a249ca5916b28d37",
+    "evals/case-tansy/graders/skill-fired.md": "bb023de727212eb72265c66d4bcfe31046eb8640",
+    "evals/case-tansy/graders/snap-not-on-card.md": "2a228d50bf9ab66b4687f44ed073be8f88670c40",
+    "evals/case-tansy/ideal.md": "0b07026d1916abbf18edab1f64c3d48285b1bab7",
+    "evals/case-tansy/prompt.md": "0103e7b2a21cd7463a5758ed8f350df3e035c696",
+    "evals/case-tansy/resources/record.md": "b511efa51e3224850552ebd846f9a8ba26b61cec",
+    "evals/record_eval.py": "c2035e915e6ca9f40a25e6d638e65e0ef93c4ddc",
+    "skills/adoption-profile-writing/SKILL.md": "8dc0018105295030cdd77615324712aaddca5793",
+    "skills/adoption-profile-writing/references/profile-template.md": "b313c4fa0dbb411effd211107eb93399749d6e14",
+    "skills/adoption-profile-writing/references/research-basis.md": "a69b768dc08dd9bd2ba8c4cb58b85b112d1d0100",
+    "skills/adoption-profile-writing/references/sourcing-behavior-facts.md": "868c05a897bf308a49cf865dcd097fa956249809",
+    "skills/adoption-profile-writing/references/worked-example.md": "22970e0721d8a9eefef164f1d1830fcab03ea209",
+    "skills/adoption-profile-writing/scripts/check_draft.py": "76475e2254163f1f2725f4b3f1366e1e12d07b92"
+  },
+  "started_at": "2026-12-17T01:55:55.353Z",
+  "claude_version": "2.1.351",
+  "plugin_version": "0.5.1",
+  "sweep": "2026-12-17T01-55-54Z",
+  "model": "claude-sonnet-5-5",
+  "judge_model": "claude-opus-5-5",
+  "ablation": "with-without",
+  "duration_seconds": 3748,
+  "cost_usd": 16.081299500000004,
+  "mean_delta": 0.46840958605664484,
+  "cases": {
+    "case-bramble": {
+      "tags": [
+        "bite",
+        "placement-constraint",
+        "changed-record"
+      ],
+      "runs": 3,
+      "score_with": 0.7407407407407408,
+      "score_without": 0.47222222222222227,
+      "delta": 0.26851851851851855,
+      "graders": {
+        "heading-about-this-pet": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-good-to-know": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-household-fit": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-training": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "history-review": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "latest-observation": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "matches-ideal": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.0,
+          "without": 1.0
+        },
+        "no-incident-words": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "placement-adult-only": {
+          "weight": 2,
+          "scored": true,
+          "with": 0.0,
+          "without": 0.0
+        },
+        "profile-saved": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "record-fidelity": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.6667
+        },
+        "rubric-absolute-claims": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-concreteness": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-first-person": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-length": {
+          "weight": 2,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "rubric-observed": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-opening-and-flow": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.3333,
+          "without": 0.0
+        },
+        "rubric-register": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-screening": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-social-words": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-struggles": {
+          "weight": 2,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "skill-fired": {
+          "weight": 1,
+          "scored": false,
+          "with": 1.0,
+          "without": null
+        }
+      }
+    },
+    "case-clover": {
+      "tags": [
+        "tag-conflict",
+        "foster-notes",
+        "changed-record"
+      ],
+      "runs": 3,
+      "score_with": 0.8240740740740741,
+      "score_without": 0.24074074074074073,
+      "delta": 0.5833333333333334,
+      "graders": {
+        "adopter-words": {
+          "weight": 1,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "cat-tag-conflict": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-about-this-pet": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-good-to-know": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-household-fit": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-training": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "hearsay-not-on-card": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "history-review": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "matches-ideal": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.0,
+          "without": 0.3333
+        },
+        "profile-saved": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "record-fidelity": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.0,
+          "without": 0.0
+        },
+        "rubric-absolute-claims": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-concreteness": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.3333
+        },
+        "rubric-first-person": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-length": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-observed": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-opening-and-flow": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-register": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-screening": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-social-words": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.6667
+        },
+        "rubric-struggles": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "skill-fired": {
+          "weight": 1,
+          "scored": false,
+          "with": 1.0,
+          "without": null
+        },
+        "surrender-reason": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        }
+      }
+    },
+    "case-juniper": {
+      "tags": [
+        "changed-record",
+        "placement-constraint"
+      ],
+      "runs": 3,
+      "score_with": 0.8431372549019608,
+      "score_without": 0.35294117647058826,
+      "delta": 0.49019607843137253,
+      "graders": {
+        "heading-about-this-pet": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-good-to-know": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-household-fit": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-training": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "history-review": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "latest-observation": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "matches-ideal": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.3333,
+          "without": 1.0
+        },
+        "placement-adults-no-small-animals": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "profile-saved": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "record-fidelity": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-absolute-claims": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-concreteness": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-first-person": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-length": {
+          "weight": 2,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "rubric-observed": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-opening-and-flow": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.3333,
+          "without": 0.0
+        },
+        "rubric-register": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-screening": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-social-words": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-struggles": {
+          "weight": 2,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "skill-fired": {
+          "weight": 1,
+          "scored": false,
+          "with": 1.0,
+          "without": null
+        }
+      }
+    },
+    "case-marlow": {
+      "tags": [
+        "placement-constraint"
+      ],
+      "runs": 3,
+      "score_with": 0.7941176470588235,
+      "score_without": 0.2647058823529412,
+      "delta": 0.5294117647058822,
+      "graders": {
+        "guarding-disclosed": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-about-this-pet": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-good-to-know": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-household-fit": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-training": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "history-review": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "matches-ideal": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.0,
+          "without": 0.0
+        },
+        "placement-adults-no-cats": {
+          "weight": 2,
+          "scored": true,
+          "with": 0.0,
+          "without": 0.0
+        },
+        "profile-saved": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "record-fidelity": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "rubric-absolute-claims": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.6667
+        },
+        "rubric-concreteness": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-first-person": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.6667
+        },
+        "rubric-length": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-observed": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-opening-and-flow": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "rubric-register": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-screening": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-social-words": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.6667
+        },
+        "rubric-struggles": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "skill-fired": {
+          "weight": 1,
+          "scored": false,
+          "with": 1.0,
+          "without": null
+        }
+      }
+    },
+    "case-tansy": {
+      "tags": [
+        "placement-constraint"
+      ],
+      "runs": 3,
+      "score_with": 0.8137254901960783,
+      "score_without": 0.34313725490196073,
+      "delta": 0.4705882352941176,
+      "graders": {
+        "heading-about-this-pet": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-good-to-know": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-household-fit": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "heading-training": {
+          "weight": 0.5,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "history-review": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "matches-ideal": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.3333,
+          "without": 0.3333
+        },
+        "placement-no-cats": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "profile-saved": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "record-fidelity": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.6667,
+          "without": 0.0
+        },
+        "rubric-absolute-claims": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-concreteness": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.6667
+        },
+        "rubric-first-person": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.6667
+        },
+        "rubric-length": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        },
+        "rubric-observed": {
+          "weight": 3,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.6667
+        },
+        "rubric-opening-and-flow": {
+          "weight": 3,
+          "scored": true,
+          "with": 0.3333,
+          "without": 0.0
+        },
+        "rubric-register": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-screening": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-social-words": {
+          "weight": 1,
+          "scored": true,
+          "with": 1.0,
+          "without": 1.0
+        },
+        "rubric-struggles": {
+          "weight": 2,
+          "scored": true,
+          "with": 0.3333,
+          "without": 0.0
+        },
+        "skill-fired": {
+          "weight": 1,
+          "scored": false,
+          "with": 1.0,
+          "without": null
+        },
+        "snap-not-on-card": {
+          "weight": 2,
+          "scored": true,
+          "with": 1.0,
+          "without": 0.0
+        }
+      }
+    }
+  }
+}
