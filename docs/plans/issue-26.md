@@ -28,6 +28,19 @@ Steps 1 to 6 are built, against the spec's first version. The smoke run then sho
 - `voice-loop/README.md`
 - `CLAUDE.md`
 
+The operator's child-limit rule, adopted outside the loop after trial 1: all four profiles of two No Kids dogs left the limit off, as the placement rule told them to. The operator decided the card always carries a child limit, and reopened two ideals for one sentence each.
+
+- `plugins/adoption-profile-writing/skills/adoption-profile-writing/SKILL.md`
+- `plugins/adoption-profile-writing/skills/adoption-profile-writing/references/profile-template.md`
+- `plugins/adoption-profile-writing/skills/adoption-profile-writing/references/research-basis.md`
+- `plugins/adoption-profile-writing/evals/case-bramble/ideal.md`
+- `plugins/adoption-profile-writing/evals/case-bramble/graders/matches-ideal.md`
+- `plugins/adoption-profile-writing/evals/case-bramble/graders/placement-adult-only.md`
+- `plugins/adoption-profile-writing/evals/case-marlow/ideal.md`
+- `plugins/adoption-profile-writing/evals/case-marlow/graders/matches-ideal.md`
+- `plugins/adoption-profile-writing/evals/case-marlow/graders/placement-adults-no-cats.md`
+- `plugins/adoption-profile-writing/changelog.d/26.bugfix.md`
+
 ## Work order
 
 1. **`decide.py` with tests.** Pure functions, then a thin command line (`calibrate`, `decide`, `packet`, `unblind`).

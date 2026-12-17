@@ -4,7 +4,7 @@ Bramble is always on the move, exploring and looking for something interesting t
 
 HOUSEHOLD FIT
 
-Apart from his brother, he has not been observed with other dogs, or with cats. With people, he likes to set the pace: quick movements spook him, and he needs time to warm up before he is touched. On a walk he has barked at strangers, then leaned against them while they pet him.
+Apart from his brother, he has not been observed with other dogs, or with cats. With people, he likes to set the pace: quick movements spook him, and he needs time to warm up before he is touched. On a walk he has barked at strangers, then leaned against them while they pet him. He would do best in a home without children.
 
 TRAINING
 
