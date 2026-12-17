@@ -13,7 +13,7 @@ Marlow is a hiker. Take him out on the trails and he is good for miles, and afte
 
 HOUSEHOLD FIT
 
-Put Marlow in a group of dogs and he digs, wrestles, or just wanders alongside his favorites. When he met a cat he gave it the space it asked for and barked when it hissed. With people he does not know, he likes room and he would rather they not lean over him.
+Put Marlow in a group of dogs and he digs, wrestles, or just wanders alongside his favorites. When he met a cat he gave it the space it asked for and barked when it hissed. With people he does not know, he likes room and he would rather they not lean over him. He would do best in a home without children.
 
 TRAINING
 

@@ -6,6 +6,7 @@ Checks on `voice-examples.md` and on pass folders skip while those do not exist.
 from __future__ import annotations
 
 import re
+import sys
 import unittest
 from pathlib import Path
 
@@ -15,21 +16,10 @@ SKILL = SKILL_DIR / "SKILL.md"
 EXAMPLES = SKILL_DIR / "references/voice-examples.md"
 PASSES = ROOT / "voice-loop/passes"
 
+sys.path.insert(0, str(ROOT / "voice-loop/hillclimb"))
+from edits import HARD_RULE_MARKERS
+
 PASS_FILES = ("corpus.md", "deidentification.md", "findings.md", "edits.md", "comparison.md")
-HARD_RULE_MARKERS = (
-    "Name one or two light struggles",
-    "Serious incidents go to the consultation",
-    "A bite, to a person or another animal",
-    "An attack on another animal",
-    "Guarding that made contact with a person or another animal",
-    "Anything involving a child",
-    "A kill or serious injury to a cat or a small animal",
-    "will review [Name]'s full history with you before you meet",
-    "Diamond Dog message in `references/profile-template.md`, word for word",
-    "`[Name]` stands for the animal's name and `[Shelter]`",
-    "Stay inside the record",
-    "No em-dashes",
-)
 # The same pattern set as tests/test_evals.py.
 DATE_PATTERNS = (
     re.compile(r"\b\d{4}-\d{2}-\d{2}\b"),

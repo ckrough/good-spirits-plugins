@@ -17,10 +17,10 @@ test:
 	python3 -m unittest discover -s tests
 
 lint:
-	uvx ruff@0.17.5 check plugins scripts tests
+	uvx ruff@0.17.5 check plugins scripts tests voice-loop/hillclimb
 
 format:
-	uvx ruff@0.17.5 format plugins scripts tests
+	uvx ruff@0.17.5 format plugins scripts tests voice-loop/hillclimb
 
 check: test lint
 
