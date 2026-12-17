@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "adoption-profile-writing",
   "displayName": "Adoption Profile Writing",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Writes and rewrites adopter-facing copy about an adoptable dog or cat from the animal's own record. Applies a four-section format (ABOUT THIS PET, HOUSEHOLD FIT, TRAINING, GOOD TO KNOW), keeps serious incidents off the card and routes them to a staff conversation, shows placement constraints through the behavior behind them, drops social and humanizing words, and checks each draft's headings, word count, and banned phrases with a bundled standard-library script.",
   "author": {
     "name": "Chris Krough",

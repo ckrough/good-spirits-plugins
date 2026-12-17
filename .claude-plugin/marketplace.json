@@ -12,7 +12,7 @@
       "source": "./plugins/adoption-profile-writing",
       "displayName": "Adoption Profile Writing",
       "description": "Write and rewrite adoptable-pet profiles from the animal's record in a four-section format, with disclosure rules and research-backed language rules.",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "author": {
         "name": "Chris Krough",
         "email": "chris@krough.org"
