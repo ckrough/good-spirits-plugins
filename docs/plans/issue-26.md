@@ -28,7 +28,7 @@ Steps 1 to 6 are built, against the spec's first version. The smoke run then sho
 - `voice-loop/README.md`
 - `CLAUDE.md`
 
-The operator's child-limit rule, adopted outside the loop after trial 1: all four profiles of two No Kids dogs left the limit off, as the placement rule told them to. The operator decided the card always carries a child limit, and reopened two ideals for one sentence each.
+The operator's child-limit rule, adopted outside the loop after trial 1: all four profiles of two No Kids dogs left the limit off, as the placement rule told them to. The operator decided the card always carries a child limit, and reopened two ideals for one sentence each. After the third trial they extended it to cats and other dogs, with no change to the ideals.
 
 - `plugins/adoption-profile-writing/skills/adoption-profile-writing/SKILL.md`
 - `plugins/adoption-profile-writing/skills/adoption-profile-writing/references/profile-template.md`
