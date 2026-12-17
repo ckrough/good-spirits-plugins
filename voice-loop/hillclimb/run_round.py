@@ -9,6 +9,7 @@ Commands (all take `--corpus DIR --run NAME`):
                           with --after-probe RUN: reuse that run's dogs and passed probe with the skill as it is now)
     probe                 write and grade each dog once with the pinned model and once with a stronger one
     trial --proposal FILE  before the split: one edit against new drafts of the current skill, on the same dogs
+                          (or --against PLUGIN: an older copy of the whole plugin against the current one)
     approve-fingerprint   show what changed since init and record the new fingerprint (the operator runs it)
     run VARIANT           write and grade the missing (case, rep) pairs of a variant
     grade-texts           grade existing text for calibration: ideals, human profiles, an empty draft, pairs
@@ -950,9 +951,13 @@ def build_probe_copies(cfg: Config, folder: Path, state: dict[str, Any]) -> None
     dc.save_state(folder, state)
 
 
-def build_trial(cfg: Config, folder: Path, state: dict[str, Any], path: Path) -> list[str]:
-    """The trial's two variants, a copy of the current best and the edit; an unread trial is resumed."""
-    digest = file_digest(path)
+def build_trial(cfg: Config, folder: Path, state: dict[str, Any], path: Path, *, against: bool = False) -> list[str]:
+    """The trial's two variants; an unread trial is resumed.
+
+    `path` is a proposal, tried against the current best. With `against` it is the root of an older copy of the
+    plugin, which takes the base side, and the current best takes the edit side.
+    """
+    digest = plugin_tree_hash(path) if against else file_digest(path)
     trials = state.get("trials", [])
     if trials and not (folder / "checkins" / f"round-{len(trials)}" / "result.json").is_file():
         if state["variants"][trials[-1][1]].get("proposal_sha256") != digest:
@@ -960,27 +965,35 @@ def build_trial(cfg: Config, folder: Path, state: dict[str, Any], path: Path) ->
         return trials[-1]
     number = len(trials) + 1
     base, edit = f"trial-{number}-base", f"trial-{number}-edit"
-    try:
-        build_variant(cfg, folder, state, edit, json.loads(path.read_text(encoding="utf-8")), reps=1, proposal_sha256=digest)
-    except ed.EditRefused as error:
-        raise Refused(f"proposal refused: {error}") from error
-    copy_verified(cfg, folder, state, state["best"], plugin_root(folder, base))
+    if against:
+        copy_plugin(path, plugin_root(folder, base), cfg)
+        copy_verified(cfg, folder, state, state["best"], plugin_root(folder, edit))
+        new_variant(state, edit, None, plugin_root(folder, edit), reps=1, proposal_sha256=digest)
+    else:
+        try:
+            build_variant(cfg, folder, state, edit, json.loads(path.read_text(encoding="utf-8")), reps=1, proposal_sha256=digest)
+        except ed.EditRefused as error:
+            raise Refused(f"proposal refused: {error}") from error
+        copy_verified(cfg, folder, state, state["best"], plugin_root(folder, base))
+        shutil.copyfile(path, folder / edit / "proposal.json")
     new_variant(state, base, None, plugin_root(folder, base), reps=1)
-    shutil.copyfile(path, folder / edit / "proposal.json")
     state.setdefault("trials", []).append([base, edit])
     dc.save_state(folder, state)
     return [base, edit]
 
 
 def cmd_trial(cfg: Config, folder: Path, state: dict[str, Any], args: argparse.Namespace) -> int:
-    """Write and grade each dog once with the current skill and once with one edit. Prints no scores."""
+    """Write and grade each dog once with the current skill and once with one edit or an older skill. Prints no scores."""
     stop = state.get("stop") or {}
     if state["split"] or stop.get("reason") != "probe" or not stop.get("cleared"):
         raise Refused("a trial runs only after a passed probe, while the split is open")
     check_fingerprint(state, cfg)
-    if not args.proposal.is_file():
+    if args.against:
+        if not (ed.skill_dir(args.against) / "SKILL.md").is_file():
+            raise Refused(f"no copy of the plugin at {args.against}")
+    elif not args.proposal.is_file():
         raise Refused(f"no proposal at {args.proposal}")
-    names = build_trial(cfg, folder, state, args.proposal)
+    names = build_trial(cfg, folder, state, args.against or args.proposal, against=bool(args.against))
     cases = sorted(state["cases"])
     done = sum(len(dc.read_rows(folder / name / "results.jsonl")) for name in names)
     estimate = (2 * len(cases) - done) * draft_estimate(state)
@@ -1240,7 +1253,9 @@ def build_parser() -> argparse.ArgumentParser:
     probe.add_argument("--case", help="one dog only, such as a first draft with the stronger model; the full probe reuses it")
     probe.add_argument("--dry-run", action="store_true")
     trial = sub.add_parser("trial")
-    trial.add_argument("--proposal", required=True, type=Path, help="a JSON proposal: behavior, and replacements of file, old, and new")
+    tried = trial.add_mutually_exclusive_group(required=True)
+    tried.add_argument("--proposal", type=Path, help="a JSON proposal: behavior, and replacements of file, old, and new")
+    tried.add_argument("--against", type=Path, metavar="PLUGIN", help="the root of an older copy of the plugin, to compare with the run's copy of the current one")
     trial.add_argument("--dry-run", action="store_true")
     sub.add_parser("approve-fingerprint")
     run = sub.add_parser("run")

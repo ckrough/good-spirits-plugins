@@ -1028,6 +1028,27 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.run_cmd("trial", "--proposal", str(good)), 0)
         self.assertEqual(self.decide_cmd("packet", "--round", "1"), 0)
 
+    def test_a_trial_compares_an_older_skill_with_the_current_one(self):
+        state = self.init_probe()
+        state["stop"]["cleared"] = True
+        dc.save_state(self.folder, state)
+        older = self.tmp / "older"
+        shutil.copytree(rr.plugin_root(self.folder, "original"), older)
+        skill = older / "skills/adoption-profile-writing/SKILL.md"
+        skill.write_text(skill.read_text(encoding="utf-8") + "\nAn older rule.\n", encoding="utf-8")
+        self.assertEqual(self.run_cmd("trial", "--against", str(self.tmp / "absent")), 2)
+        with self.assertRaises(SystemExit):
+            self.run_cmd("trial")
+        with self.assertRaises(SystemExit):
+            self.run_cmd("trial", "--against", str(older), "--proposal", "x.json")
+        self.assertEqual(self.run_cmd("trial", "--against", str(older)), 0)
+        variants = dc.load_state(self.folder)["variants"]
+        self.assertEqual(variants["trial-1-base"]["tree_hash"], rr.plugin_tree_hash(older))
+        self.assertEqual(variants["trial-1-edit"]["tree_hash"], variants["original"]["tree_hash"])
+        self.assertEqual([len(dc.read_rows(self.folder / n / "results.jsonl")) for n in ("trial-1-base", "trial-1-edit")], [4, 4])
+        self.assertEqual(self.run_cmd("trial", "--against", str(rr.plugin_root(self.folder, "original"))), 2, "the first is not read yet")
+        self.assertEqual(self.decide_cmd("packet", "--round", "1"), 0)
+
     def test_a_failed_probe_allows_no_trial(self):
         state = self.init_probe()
         state["stop"] = {"reason": "checkin-failed", "terminal": True, "cleared": False}
