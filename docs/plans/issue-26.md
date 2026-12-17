@@ -10,7 +10,9 @@ date: 2026-12-16
 
 Implements `docs/specs/issue-26.md`: a maintainer loop that writes profiles with a working copy of the skill, grades them, tries one edit at a time, and keeps or reverts it by fixed rules. This plan builds and tests the tool with no model call. The paid runs follow the build, with the operator.
 
-Steps 1 to 6 are built, against the spec's first version. The smoke run then showed the grader near its limit on this skill's profiles, and the spec now makes the operator's blind preference on real dogs the measure. Steps 7 to 11 change the tool to match. Where they differ from steps 1 to 6, steps 7 to 11 hold.
+Steps 1 to 6 are built, against the spec's first version. The smoke run then showed the grader near its limit on this skill's profiles, and the spec now makes the operator's blind preference on real dogs the measure. Step 7 changes the tool to match. Where it differs from steps 1 to 6, step 7 holds.
+
+**Steps 8 to 11 are dropped.** The operator decided after the trials that repeated rounds ask for too much blind reading. The spec's requirements on the split of real dogs, the preference rule, the recorded-only judge, and the confirm run are not built. What ships is the tool through step 7 and its one-edit trials, with the skill changes the operator adopted.
 
 ## Files
 
@@ -86,8 +88,10 @@ The present-tense edit, adopted by the operator after the second one-edit trial,
    - `trial --proposal` runs only after a passed probe while the split is open. It builds `trial-N-base`, a copy of the current best, and `trial-N-edit`, under the same rules as `apply`, and writes one draft per dog with each. An unread trial is resumed, never replaced.
    - Trial N is round N of `packet`, `verdict`, and `unblind`. `verdict --neither-ready` records that neither draft is publishable. The trial report gives the picks, that count, and each side's mean score, claims, and flags.
    - A trial keeps nothing. It reuses dogs the operator has read, so it shows whether an edit is worth a round, not that it works.
+   - `init --after-probe <run>` starts a run from one whose probe passed, with the skill as it is now and the spending carried over. It reuses that run's dogs, or takes newly drawn ones with `--dog` and `--draw-seed`.
+   - `trial --against <plugin folder>` compares an older copy of the whole plugin with the current one, to check several adopted edits together.
 
-Steps 8 to 11 are planned again after the trials, with another architect review. They start from these points:
+Steps 8 to 11 are dropped (see Context). They are kept here as the record of what was planned:
 
 8. **The draw, roles, and split.** A `draw` command makes one seeded draw for the remaining dogs, by share of restricted dogs, leaving out corpus dogs, and stores the seed, pool hash, and order in the corpus. Each dog is learning, held-out, guard, or confirm. The 4 probe dogs divide 2 and 2. `run` covers 8 real dogs and 5 guards at 2 drafts, and refuses a confirm dog.
 9. **The decision.** The first `decide` applies the guards and returns `revert` or `read`; `packet` refuses anything but `read`; `decide` after `unblind` counts the picks and closes the round. `run_round.py` writes missing unread drafts before `packet`, and guards compare drafts 0 and 1 only. Check-ins need no packet, and compare claims and grader score with the original. Removed, with their tests: the redraw path, the score-gain rule, `grade-texts`, the calibration controls, `add-fresh`, and the `heldout-fresh` scope.
