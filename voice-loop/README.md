@@ -116,6 +116,8 @@ Each run lives in `voice-loop/corpus/hillclimb/<run>/`. Every command takes `--c
 5. `checkin --verdict pass|fail`: `fail` ends the loop. After `pass` the run still waits for its split, which the round commands below do not yet make for real dogs.
 6. `trial --proposal <file>`, after a passed probe: tests one edit, written by hand or by the operator, on the same dogs. It writes one new draft per dog with the current skill and one with the edit, under the same edit rules as `apply`, and prints no scores. Trial N is round N of `packet`, `verdict`, and `unblind`, which writes `checkins/round-N/trial-report.json`. Add `--neither-ready` to a verdict when the pick is only the closer of two drafts you would not publish. A trial keeps nothing: the operator decides what to do with the edit.
 
+A run keeps the copy of the skill it was made with. When the skill in the repository changes between trials, start a new run with `init --after-probe <run>`: it copies the skill as it is now, takes the dogs, records, and spending from the earlier run, and goes straight to `trial`, since that run's probe already passed.
+
 Order of commands for a run on the built-in cases (`run_round.py` unless named):
 
 1. `init [--shelter <id>=<name> ...]`: copies the plugin without `evals/`, takes the 5 eval cases and the corpus records briar, fennel, hazel, thistle, and yarrow, splits them once into 5 training and 5 held-out cases by a recorded seed, and sets the $220 cap with $20 held for the final eval. A corpus record with no `Shelter:` line needs `--shelter`.

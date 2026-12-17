@@ -5,7 +5,8 @@ through `grade_draft.py` in the grader's own environment (the judge). `make chec
 
 Commands (all take `--corpus DIR --run NAME`):
     init                  copy the plugin, choose cases, split them once, fingerprint the harness
-                          (with --dog: take those dogs instead, leave the split open, and stop for the probe)
+                          (with --dog: take those dogs instead, leave the split open, and stop for the probe;
+                          with --after-probe RUN: reuse that run's dogs and passed probe with the skill as it is now)
     probe                 write and grade each dog once with the pinned model and once with a stronger one
     trial --proposal FILE  before the split: one edit against new drafts of the current skill, on the same dogs
     approve-fingerprint   show what changed since init and record the new fingerprint (the operator runs it)
@@ -865,28 +866,50 @@ def built_in_cases(cfg: Config, corpus: Path, shelters: dict[str, str]) -> dict[
     return {**cases, **{name: case_info("corpus", corpus / "records" / f"{name}.md", shelters, name) for name in CORPUS_CASES}}
 
 
+def probed_run(corpus: Path, name: str) -> dict[str, Any]:
+    """The state of an earlier run whose probe passed."""
+    folder = dc.run_dir(corpus, name)
+    if not (folder / "_state.json").is_file():
+        raise Refused(f"no run {name}")
+    earlier = dc.load_state(folder)
+    if not any(c["reason"] == "probe" and c["verdict"] == "pass" for c in earlier["checkins"]):
+        raise Refused(f"run {name} has no passed probe")
+    return earlier
+
+
 def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
     """Create the run: copy the plugin, choose the cases, fingerprint the harness.
 
     The built-in cases are split at once. With `--dog` the split stays open and the run stops for the probe.
+    With `--after-probe` the dogs and the spending come from an earlier run, and its passed probe stands.
     """
     if (folder / "_state.json").is_file():
         raise Refused("the run exists: the split is recorded and never redrawn")
     check_corpus_ignored(Path(args.corpus))
+    if args.after_probe and (args.dog or args.shelter or args.draw_seed is not None):
+        raise Refused("--after-probe takes its dogs from the earlier run: leave out --dog, --shelter, and --draw-seed")
     shelters = dict(s.split("=", 1) for s in args.shelter)
-    cases = dog_cases(args, shelters) if args.dog else built_in_cases(cfg, Path(args.corpus), shelters)
+    earlier = probed_run(Path(args.corpus), args.after_probe) if args.after_probe else None
+    if earlier:
+        cases = earlier["cases"]
+    else:
+        cases = dog_cases(args, shelters) if args.dog else built_in_cases(cfg, Path(args.corpus), shelters)
+    real_dogs = bool(earlier or args.dog)
     state: dict[str, Any] = {
         "schema": 1, "run": args.run, "seed": args.seed, "cases": cases, "fresh": [], "fresh_cases": {},
-        "split": None if args.dog else make_split({c: i["source"] for c, i in cases.items()}, args.seed),
+        "split": None if real_dogs else make_split({c: i["source"] for c, i in cases.items()}, args.seed),
         "cap": args.cap, "reserve": RESERVE_USD, "spend": [], "drafts_scored": 0,
         "fingerprint": fingerprint(cfg), "variants": {}, "best": "baseline", "rounds": [], "reverts_in_row": 0,
         "redraws_used": 0, "pending": None, "stop": None, "calibrated": False, "checkins": [],
         "model": skill_model(cfg.repo / PLUGIN_REL),
     }  # fmt: skip
     folder.mkdir(parents=True)
-    if args.dog:
-        state["draw_seed"] = args.draw_seed
-        state["stop"] = {"reason": "probe", "terminal": False, "cleared": False}
+    if real_dogs:
+        state["draw_seed"] = earlier["draw_seed"] if earlier else args.draw_seed
+        state["stop"] = {"reason": "probe", "terminal": False, "cleared": bool(earlier)}
+        if earlier:
+            state["after_probe"] = args.after_probe
+            state["spend"] = [{"kind": "carried", "usd": spent(earlier), "note": f"from {args.after_probe}"}]
         (folder / "records").mkdir()
         for case, info in cases.items():
             copy = folder / "records" / f"{case}.md"
@@ -901,7 +924,7 @@ def cmd_init(cfg: Config, folder: Path, args: argparse.Namespace) -> int:
     if split:
         print(f"run {args.run}: train {split['train']}, held-out {split['heldout']}, cap ${args.cap:.2f}")
     else:
-        print(f"run {args.run}: dogs {sorted(cases)}, split open, cap ${args.cap:.2f}. Next: `probe`.")
+        print(f"run {args.run}: dogs {sorted(cases)}, split open, cap ${args.cap:.2f}. Next: `{'trial' if earlier else 'probe'}`.")
     return 0
 
 
@@ -1211,6 +1234,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--shelter", action="append", default=[], metavar="ID=NAME")
     init.add_argument("--dog", action="append", default=[], metavar="ID=RECORD", help="a real dog by pseudonym, in place of the built-in cases; repeatable")
     init.add_argument("--draw-seed", type=int, help="the seed the --dog dogs were drawn with")
+    init.add_argument("--after-probe", metavar="RUN", help="reuse the dogs, records, and spending of a run whose probe passed, with the skill as it is now")
     probe = sub.add_parser("probe")
     probe.add_argument("--case", help="one dog only, such as a first draft with the stronger model; the full probe reuses it")
     probe.add_argument("--dry-run", action="store_true")

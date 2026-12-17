@@ -994,6 +994,34 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(set(report["means"]), {"trial-1-base", "trial-1-edit"})
         self.assertNotIn("readings", report)
 
+    def test_a_run_after_a_passed_probe_keeps_its_dogs_and_spending(self):
+        self.init_probe()
+        first = self.run_name
+        base = ["--corpus", str(self.corpus), "--run", "later", "init", "--after-probe"]
+        self.assertEqual(rr.main([*base, first], self.cfg), 2, "the probe is not passed")
+        self.run_cmd("probe")
+        self.decide_cmd("packet", "--round", "0")
+        self.verdicts()
+        self.decide_cmd("unblind", "--round", "0")
+        self.run_cmd("checkin", "--verdict", "pass")
+        self.assertEqual(rr.main([*base, "absent"], self.cfg), 2, "no such run")
+        self.assertEqual(rr.main([*base, first, "--dog", "x=y"], self.cfg), 2, "the dogs come from the earlier run")
+        self.assertFalse(dc.run_dir(self.corpus, "later").exists())
+        self.assertEqual(rr.main([*base, first], self.cfg), 0)
+        before = dc.load_state(self.folder)
+        self.run_name, self.folder = "later", dc.run_dir(self.corpus, "later")
+        state = dc.load_state(self.folder)
+        self.assertEqual((sorted(state["cases"]), state["draw_seed"], state["after_probe"]), (list(self.DOGS), 26, first))
+        self.assertIsNone(state["split"])
+        self.assertEqual(rr.spent(state), rr.spent(before))
+        for info in state["cases"].values():
+            self.assertIn(self.folder.resolve(), Path(info["record"]).parents)
+        self.assertEqual(self.run_cmd("probe"), 2, "the probe is not repeated")
+        good = self.tmp / "later.json"
+        good.write_text(json.dumps({"behavior": "b", "replacements": [{"file": "SKILL.md", "old": "- **Cut platitudes and filler.**", "new": "- **Cut platitudes and filler, hard.**"}]}), encoding="utf-8")
+        self.assertEqual(self.run_cmd("trial", "--proposal", str(good)), 0)
+        self.assertEqual(self.decide_cmd("packet", "--round", "1"), 0)
+
     def test_a_failed_probe_allows_no_trial(self):
         state = self.init_probe()
         state["stop"] = {"reason": "checkin-failed", "terminal": True, "cleared": False}
