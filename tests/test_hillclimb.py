@@ -1012,6 +1012,7 @@ class RunnerTests(unittest.TestCase):
         fresh = dc.load_state(dc.run_dir(self.corpus, "new-dogs"))
         self.assertEqual((list(fresh["cases"]), fresh["draw_seed"], fresh["stop"]["cleared"]), (["elder"], 27, True))
         self.assertEqual(rr.spent(fresh), rr.spent(dc.load_state(self.folder)))
+        self.assertEqual(rr.main(["--corpus", str(self.corpus), "--run", "third", "init", "--after-probe", "new-dogs"], self.cfg), 0, "an inherited probe passes on")
         self.assertEqual(rr.main([*base, first], self.cfg), 0)
         before = dc.load_state(self.folder)
         self.run_name, self.folder = "later", dc.run_dir(self.corpus, "later")

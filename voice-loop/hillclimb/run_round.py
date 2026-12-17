@@ -867,12 +867,12 @@ def built_in_cases(cfg: Config, corpus: Path, shelters: dict[str, str]) -> dict[
 
 
 def probed_run(corpus: Path, name: str) -> dict[str, Any]:
-    """The state of an earlier run whose probe passed."""
+    """The state of an earlier run whose probe passed, or which started from one that did."""
     folder = dc.run_dir(corpus, name)
     if not (folder / "_state.json").is_file():
         raise Refused(f"no run {name}")
     earlier = dc.load_state(folder)
-    if not any(c["reason"] == "probe" and c["verdict"] == "pass" for c in earlier["checkins"]):
+    if not earlier.get("after_probe") and not any(c["reason"] == "probe" and c["verdict"] == "pass" for c in earlier["checkins"]):
         raise Refused(f"run {name} has no passed probe")
     return earlier
 
