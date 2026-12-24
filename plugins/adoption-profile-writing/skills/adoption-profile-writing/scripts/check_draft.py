@@ -165,15 +165,14 @@ def has_training_support_message(text: str) -> bool:
 
 # Any of these calls for the whole message. The last two are parts of it, so a card that swaps in the shelter's own
 # program name is caught too. "training support" alone is not here: a shelter can offer it outside a program.
-MESSAGE_CUES = (
-    MESSAGE_OPENING, "training support program", "behavior support program",
-    "training and guidance to help you settle", "begin the matchmaking process",
+MESSAGE_CUES = re.compile(
+    MESSAGE_OPENING + r"|(?:training|behavior(?:al)?)[ -]support program"
+    r"|training and guidance to help you settle|begin the matchmaking process"
 )
 
 
 def needs_training_support_message(text: str) -> bool:
-    lowered = _normalize(text)
-    return any(cue in lowered for cue in MESSAGE_CUES)
+    return MESSAGE_CUES.search(_normalize(text)) is not None
 
 
 # Lines naming a program or its offer are often stripped as boilerplate by scoring tools.
@@ -302,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     struggle = sum(
         word_count(s)
         for s in re.split(r"(?<=[.!?])\s+", strip_markup(gtk))
-        if not any(mk in s.lower() for mk in SUPPORT_LINE_MARKERS)
+        if not any(mk in " ".join(s.lower().split()) for mk in SUPPORT_LINE_MARKERS)
     )
     share = struggle / words if words else 0.0
     print(f"Struggle sentences in GOOD TO KNOW: {struggle} words, {share:.0%} of the card (target under 20%, one or two struggles)")
@@ -344,11 +343,15 @@ def main(argv: list[str] | None = None) -> int:
     if "—" in body:
         problems.append("em-dash present")
 
-    if needs_training_support_message(prose):
-        ok = has_training_support_message(prose)
+    # Read `body`: one line can name the senior program and this one, and `prose` leaves that line out.
+    if needs_training_support_message(body):
+        ok = has_training_support_message(body)
         print(f"Training support message: {'present' if ok else 'missing or reworded'}")
         if not ok:
-            problems.append("use the training support message from references/profile-template.md word for word")
+            problems.append(
+                "for an animal in a training or behavior support program, use the training support message from "
+                "references/profile-template.md word for word; for any other animal, reword the sentence taken from it"
+            )
 
     address = page_address(args.draft.read_text())
     print(f"Page address above ABOUT THIS PET: {address or 'none (optional)'}")

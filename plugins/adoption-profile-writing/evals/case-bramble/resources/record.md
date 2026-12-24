@@ -16,7 +16,7 @@ Entries from the shelter-management system's memos and the volunteer walk log, i
 
 ## Day 1, memo (disclaimer)
 
-Adoption fee has been waived. Eligible for $1500 medical reimbursement under the Senior Program. Please be sure you have received the Senior Program paperwork at time of adoption.
+Adoption fee has been waived. Eligible for help with vet bills under the Senior Program. Please be sure you have received the Senior Program paperwork at time of adoption.
 
 ## Day 1, memo (disclaimer)
 

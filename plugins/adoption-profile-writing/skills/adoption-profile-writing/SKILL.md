@@ -70,7 +70,7 @@ In the consultation a person can state the circumstances and the date and answer
 **The closing line is required when the record holds one, or when the card held back a struggle.** With nothing about the incident or the held-back struggles on the card, the closer is the only signal an adopter gets that a conversation is waiting for them:
 
 - Most animals: end GOOD TO KNOW with "[Shelter] will review [Name]'s full history with you before you meet [him/her]."
-- An animal in a training or behavior support program, whatever the shelter calls it: end with the training support message in `references/profile-template.md`, word for word. It carries the history-review sentence along with the program support and the way to meet the dog, so the card has no separate history line.
+- An animal in a training or behavior support program, whatever the shelter calls it: end with the training support message in `references/profile-template.md`, word for word. It carries the history-review sentence along with the program support and the way to meet the animal, so the card has no separate history line.
 
 | Keep | Cut |
 |---|---|

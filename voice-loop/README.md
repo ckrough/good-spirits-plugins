@@ -119,11 +119,11 @@ Each run lives in `voice-loop/corpus/hillclimb/<run>/`. Every command takes `--c
 ```
 
 - `dir`: a worktree of the grader pinned to one commit. Keep it there for the whole run.
-- `env_file`: the file that holds the grader's API key.
+- `env_file`: the file that holds the grader's API key. uv reads it and stops at the first line it cannot parse, so keep it to `NAME=value` lines and put quotes around a value that holds a space or an apostrophe.
 - `shelter`: the shelter name the grader expects. It replaces the record's shelter name in each draft before grading.
 - `wording` (optional): words in a draft, and the words the grader expects in their place. The grader matches its closing message word for word, so map the skill's wording to the grader's wherever they differ. Without a mapping it needs, the scores shift and nothing warns you.
 
-A relative path starts from the corpus folder, and `--grader-dir` replaces `dir` for one command. Without the file, the commands that grade refuse before any paid call.
+A relative path starts from the corpus folder, and `--grader-dir` replaces `dir` for one command. The commands that grade first check that the grader loads and has its key, and refuse before any paid call when it does not or when the file is missing.
 
 The grader's commit, its `shelter` and `wording`, the harness files, and the prompts make up the run's fingerprint, and the runner refuses to start when any of them changes. The operator re-approves with `approve-fingerprint`, which asks at a terminal. The writer config folder is the clean room above (`~/.claude-test`, or `HILLCLIMB_CONFIG_DIR`). Run the paid commands outside the Claude sandbox with `!`. The writer keeps the `Bash(python3:*)` and `Bash(cd:*)` grants of the clean room and is not OS-sandboxed, an accepted risk because the records it reads are operator-supplied; the runner passes it and the other model calls only an allowlisted environment, hashes each variant's plugin copy when it is made, and records an error row, never a score, when a run starts or ends with a different hash.
 

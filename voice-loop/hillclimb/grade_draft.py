@@ -128,9 +128,26 @@ def grade(request: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def ready() -> dict[str, Any]:
+    """Whether a draft could be graded now: the grader loads and the judge has a key. Calls no model."""
+    try:
+        import anthropic
+        from profile_grader import judge, score  # noqa: F401
+        from profile_grader.metrics import compute  # noqa: F401
+        from profile_grader.parse import parse_wordpress  # noqa: F401
+
+        client = anthropic.Anthropic()
+    except Exception as error:  # noqa: BLE001
+        return {"ok": False, "detail": repr(error)}
+    if not (client.api_key or client.auth_token):
+        return {"ok": False, "detail": "no API key is set"}
+    return {"ok": True}
+
+
 def main() -> int:
-    """Read the request from stdin, grade it, print the answer."""
-    print(json.dumps(grade(json.loads(sys.stdin.read()))))
+    """Read the request from stdin, grade it, print the answer. {"ready": true} asks only whether it could."""
+    request = json.loads(sys.stdin.read())
+    print(json.dumps(ready() if request.get("ready") else grade(request)))
     return 0
 
 

@@ -1101,7 +1101,7 @@ class RunnerTests(unittest.TestCase):
         root = self.corpus.resolve()
         cfg = self.config()
         self.assertEqual((cfg.grader_dir, cfg.grader_shelter, cfg.grader_wording), (root / "tools", "Riverside", {"a dog": "one dog"}))
-        self.assertEqual(cfg.grader_cmd, ["uv", "run", "--frozen", "--env-file", str(root / "tools.env"), "--project", str(root / "tools"), "python", str(HILLCLIMB / "grade_draft.py")])
+        self.assertEqual(cfg.grader_cmd, ["uv", "--quiet", "run", "--frozen", "--env-file", str(root / "tools.env"), "--project", str(root / "tools"), "python", str(HILLCLIMB / "grade_draft.py")])
         self.settings(dir="~/tools", wording=None)
         with mock.patch.dict(os.environ, {"HOME": str(self.corpus)}):
             cfg = self.config()
@@ -1110,7 +1110,7 @@ class RunnerTests(unittest.TestCase):
     def test_unusable_settings_are_refused_by_name(self):
         cases = [({"text": "{"}, "not valid JSON"), ({"text": "[]"}, "JSON object")]
         cases += [({key: bad}, f"`{key}`") for key in ("dir", "env_file", "shelter") for bad in (None, 3, " ")]
-        cases += [({key: "absent"}, f"`{key}`") for key in ("dir", "env_file")]
+        cases += [({key: bad}, f"`{key}`") for key in ("dir", "env_file") for bad in ("absent", "~no-such-user/tools")]
         cases += [({"wording": bad}, "`wording`") for bad in (["x"], {"a": 1}, {"": "x"})]
         for changes, named in cases:
             with self.subTest(changes):
@@ -1118,6 +1118,60 @@ class RunnerTests(unittest.TestCase):
                 code, err = self.cli("run", "baseline", "--dry-run")
                 self.assertEqual(code, 2)
                 self.assertIn(named, err)
+
+    def test_a_settings_file_that_cannot_be_read_is_refused(self):
+        self.settings()
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError("denied")):
+            code, err = self.cli("run", "baseline", "--dry-run")
+        self.assertEqual(code, 2)
+        self.assertIn("grader.json", err)
+
+    def uv(self, script):
+        """Put a stand-in `uv` first on the PATH, so the grader command runs `script`."""
+        folder = self.tmp / "bin"
+        folder.mkdir(exist_ok=True)
+        (folder / "uv").write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+        (folder / "uv").chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_grader_that_cannot_grade_is_refused_before_any_draft(self):
+        self.init()
+        self.settings()
+        before = sorted(p.name for p in self.folder.iterdir())
+        for script, said in (("""echo '{"ok": false, "detail": "no API key is set"}'""", "no API key is set"), ("echo broken >&2; exit 1", "broken"), ("exit 0", "exit 0")):
+            self.uv(script)
+            for command in (["run", "baseline"], ["probe"], ["trial", "--proposal", "x.json"], ["grade-texts", "--auto"], ["confirm"]):
+                with self.subTest(command, said=said):
+                    code, err = self.cli(*command)
+                    self.assertEqual(code, 2)
+                    self.assertIn(said, err)
+                    self.assertIn("`env_file`", err)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), before)
+        self.assertFalse((self.folder / "baseline" / "traces").exists(), "no writer ran")
+
+    def test_a_grader_with_its_key_is_asked_once_and_the_command_goes_on(self):
+        self.init()
+        self.settings()
+        asked = self.tmp / "asked"
+        self.uv(f"""cat >> '{asked}'; echo '{{"ok": true}}'""")
+        _, err = self.cli("run", "baseline", "--dry-run")
+        self.assertIn("fingerprint changed", err, "the check that comes after the grader's")
+        self.assertEqual(json.loads(asked.read_text(encoding="utf-8")), {"ready": True})
+
+    def test_ready_means_the_grader_loads_and_has_a_key(self):
+        def ready(**client):
+            made = {"api_key": None, "auth_token": None, **client}
+            grader = {name: mock.Mock() for name in ("profile_grader", "profile_grader.metrics", "profile_grader.parse")}
+            anthropic = mock.Mock(Anthropic=lambda: mock.Mock(**made))
+            with mock.patch.dict(sys.modules, {**grader, "anthropic": anthropic}):
+                return gd.ready()
+
+        self.assertEqual(ready(api_key="k"), {"ok": True})
+        self.assertEqual(ready(), {"ok": False, "detail": "no API key is set"})
+        with mock.patch.dict(sys.modules, {"profile_grader": None, "anthropic": mock.Mock()}):
+            self.assertIn("profile_grader", gd.ready()["detail"])
 
     def test_grader_dir_replaces_the_folder_alone(self):
         other = self.tmp / "other-tools"

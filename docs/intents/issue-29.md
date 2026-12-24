@@ -8,7 +8,7 @@ date: 2026-12-24
 
 ## Problem
 
-The skill writes `[Shelter]` wherever a shelter is meant, so any rescue can use it. The rest of the repository does not follow that everywhere. The closing message for animals in a behavior program uses a program name that only some shelters use, so a volunteer elsewhere gets copy that does not fit. Maintainer docs, planning documents, tests, and examples use wording specific to one shelter. The voice-loop scripts have the grader's settings written into the code, so they run for one maintainer's setup only.
+The skill writes `[Shelter]` wherever a shelter is meant, so any rescue can use it. The closing message for animals in a behavior program, the maintainer docs, the planning documents, the tests, and the examples should read as naturally for any shelter. The voice-loop scripts have the grader's settings written into the code, so they run for one maintainer's setup only.
 
 ## Outcome
 
@@ -20,7 +20,7 @@ Everything in the repository reads as written for any shelter. The closing messa
 - An animal in a training or behavior support program gets the message, whatever the shelter calls its program (operator requirement).
 - The senior program is called "senior program" (operator requirement).
 - Sample animals are "Pickle Pie", "Pickle", and "Pretzel" (operator requirement).
-- The three eval ideals that carry the closing message change with it, along with their records and graders; the other ideals stay locked (operator requirement).
+- The three eval ideals that carry the closing message change with it, along with their records and graders. The two that carry a senior program offer describe it as a waived fee and help with vet bills. The rest of each ideal stays locked (operator requirement).
 - The external grader is not changed (operator requirement).
 - No hard rule is removed or weakened: the disclosure rules, record tracing, the placeholders, no em-dashes, and the closing message kept word for word (`tests/test_voice_loop.py`, `docs/intents/16_voice-analysis-loop.md`).
 - No dependency is added, and `make check` needs no grader, API key, or corpus (`CLAUDE.md`).

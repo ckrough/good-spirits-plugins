@@ -14,6 +14,6 @@ GOOD TO KNOW
 
 Bramble is uncomfortable being touched until he has had time to warm up, most of all around his legs and belly.
 
-Through the Hollowbrook Animal Rescue senior program, Bramble's adoption fee is waived and he is eligible for up to $1,500 in medical reimbursement.
+Through the Hollowbrook Animal Rescue senior program, Bramble's adoption fee is waived and he is eligible for help with his vet bills.
 
 Hollowbrook Animal Rescue will review Bramble's full history with you before you meet him.

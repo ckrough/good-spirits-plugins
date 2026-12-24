@@ -23,7 +23,7 @@ GOOD TO KNOW
 
 Marlow guards food, treats, bones, and his space: he has barked to keep a bag of treats he had grabbed.
 
-Marlow is eligible for the Hollowbrook Animal Rescue senior program: Hollowbrook Animal Rescue waives his adoption fee and reimburses up to $1,500 in qualifying medical expenses.
+Marlow is eligible for the Hollowbrook Animal Rescue senior program: Hollowbrook Animal Rescue waives his adoption fee and helps with his vet bills.
 
 Marlow comes with training support: Hollowbrook Animal Rescue provides training and guidance to help you settle him into his new home, at no cost to you.
 

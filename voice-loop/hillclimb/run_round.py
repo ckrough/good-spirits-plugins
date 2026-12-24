@@ -1303,6 +1303,8 @@ def load_grader(corpus: Path, grader_dir: Path | None) -> dict[str, Any] | None:
         return None
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise Refused(f"{path} cannot be read: {error}") from error
     except ValueError as error:
         raise Refused(f"{path} is not valid JSON: {error}") from error
     if not isinstance(settings, dict):
@@ -1316,24 +1318,49 @@ def load_grader(corpus: Path, grader_dir: Path | None) -> dict[str, Any] | None:
     if not isinstance(wording, dict) or not all(old.strip() and isinstance(new, str) for old, new in wording.items()):
         raise Refused(f"{path}: `wording` must map text to text")
     for key, exists in (("dir", Path.is_dir), ("env_file", Path.is_file)):
-        settings[key] = (corpus / Path(settings[key]).expanduser()).resolve()
-        if not exists(settings[key]):
+        try:
+            settings[key] = (corpus / Path(settings[key]).expanduser()).resolve()
+            found = exists(settings[key])
+        except (OSError, RuntimeError) as error:
+            raise Refused(f"{path}: `{key}` cannot be read: {error}") from error
+        if not found:
             raise Refused(f"{path}: `{key}` names {settings[key]}, which does not exist")
     return settings
+
+
+def check_grader(cfg: Config) -> None:
+    """Refuse unless the grader loads and has its API key. Calls no model.
+
+    uv stops reading a key file at the first line it cannot parse, so a key below that line is never set.
+    """
+    try:
+        done = subprocess.run(cfg.grader_cmd, input=json.dumps({"ready": True}), env=cfg.grader_env(), capture_output=True, text=True, timeout=cfg.timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        answer = {"detail": str(error)}
+    else:
+        try:
+            answer = json.loads(done.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            answer = {"detail": f"exit {done.returncode}: {done.stderr[-300:].strip()}"}
+    if not answer.get("ok"):
+        raise Refused(f"the grader is not ready: {answer.get('detail')}. Check `dir` and `env_file` in {GRADER_FILE} (voice-loop/README.md)")
 
 
 def make_config(args: argparse.Namespace) -> Config:
     """The Config the command line asks for: the grader runs through `uv` in its own project, with its own key file.
 
-    A command that grades is refused here without a grader, before it pays for a draft or copies a plugin.
+    A command that grades is refused here without a working grader, before it pays for a draft or copies a plugin.
+    `--quiet` holds back uv's warning about a key file, which can print the key.
     """
     cfg = Config(claude=args.claude.split(), config_dir=args.config_dir)
     if args.command in NEVER_GRADING:
         return cfg
     grader = load_grader(args.corpus, args.grader_dir)
     if grader:
-        cfg.grader_cmd = ["uv", "run", "--frozen", "--env-file", str(grader["env_file"]), "--project", str(grader["dir"]), "python", str(HERE / "grade_draft.py")]
+        cfg.grader_cmd = ["uv", "--quiet", "run", "--frozen", "--env-file", str(grader["env_file"]), "--project", str(grader["dir"]), "python", str(HERE / "grade_draft.py")]
         cfg.grader_dir, cfg.grader_shelter, cfg.grader_wording = grader["dir"], grader["shelter"], grader["wording"]
+        if args.command in GRADING:
+            check_grader(cfg)
     elif args.command in GRADING:
         raise Refused(f"`{args.command}` needs the grader: write {args.corpus / GRADER_FILE} (voice-loop/README.md shows it)")
     return cfg

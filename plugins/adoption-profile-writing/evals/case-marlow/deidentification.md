@@ -8,6 +8,7 @@ Techniques are named in ISO/IEC 20889 terms. The source is one animal's shelter-
 | Other shelter dogs' and the shelter cat's names | pseudonymization | Replaced with "Dog A" through "Dog F" and "Cat A" |
 | Shelter name and address | pseudonymization | Replaced with "Hollowbrook Animal Rescue"; address removed |
 | Shelter program names | pseudonymization | "Senior Program", "the trail-outing program" |
+| Senior program's offer | generalization | "help with vet bills" |
 | Shelter ID, microchip number, ear-tattoo text | suppression | Removed |
 | Staff and volunteer names, memo authors, the adoption advocate's name and email | suppression | Removed; entries name the role |
 | Calendar dates | generalization | Rewritten as months from intake |

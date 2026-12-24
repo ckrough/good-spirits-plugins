@@ -164,4 +164,4 @@ Last time it was over 95 degrees and he had no interest in going anywhere except
 
 ## Month 49, memo (disclaimer)
 
-Adoption fee has been waived. Eligible for $1500 medical reimbursement under the Senior Program. Please be sure you have received the Senior Program paperwork at time of adoption.
+Adoption fee has been waived. Eligible for help with vet bills under the Senior Program. Please be sure you have received the Senior Program paperwork at time of adoption.
