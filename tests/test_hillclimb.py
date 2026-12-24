@@ -5,7 +5,9 @@ No model call, no API key, no corpus: `claude` and the grader are stub executabl
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -17,7 +19,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "voice-loop/hillclimb"))
+HILLCLIMB = ROOT / "voice-loop/hillclimb"
+sys.path.insert(0, str(HILLCLIMB))
 
 import decide as dc
 import edits as ed
@@ -317,16 +320,12 @@ class SplitAndRecordTests(unittest.TestCase):
 class SafetyTests(unittest.TestCase):
     def test_calls_get_an_allowlisted_environment(self):
         cfg = rr.Config(config_dir=Path("/cfg"))
-        secrets = {"ANTHROPIC_API_KEY": "k", "AWS_SECRET_ACCESS_KEY": "s", "GITHUB_TOKEN": "t", "FOHA_PROJECT_DIR": "/p", "LC_ALL": "C", "PATH": "/bin", "UV_CACHE_DIR": "/u"}
-        with mock.patch.dict(os.environ, secrets):
+        secrets = {"ANTHROPIC_API_KEY": "k", "AWS_SECRET_ACCESS_KEY": "s", "GITHUB_TOKEN": "t", "PROJECT_DIR": "/p"}
+        with mock.patch.dict(os.environ, {**secrets, "LC_ALL": "C", "PATH": "/bin", "UV_CACHE_DIR": "/u"}, clear=True):
             env = cfg.env()
             grader = cfg.grader_env()
-        for name in ("ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "FOHA_PROJECT_DIR", "UV_CACHE_DIR"):
-            self.assertNotIn(name, env)
-        self.assertEqual((env["PATH"], env["LC_ALL"], env["CLAUDE_CONFIG_DIR"]), ("/bin", "C", "/cfg"))
-        self.assertEqual((grader["FOHA_PROJECT_DIR"], grader["UV_CACHE_DIR"]), ("/p", "/u"))
-        self.assertNotIn("ANTHROPIC_API_KEY", grader)
-        self.assertNotIn("GITHUB_TOKEN", grader)
+        self.assertEqual(env, {"PATH": "/bin", "LC_ALL": "C", "CLAUDE_CONFIG_DIR": "/cfg"})
+        self.assertEqual(grader, {**env, "UV_CACHE_DIR": "/u"})
 
     def test_names_are_short_and_plain(self):
         self.assertEqual(rr.parse_record("# Mary-Ann O'Neil\n")["name"], "Mary-Ann O'Neil")
@@ -336,12 +335,33 @@ class SafetyTests(unittest.TestCase):
 
 
 class GradeDraftTests(unittest.TestCase):
-    def test_html_labels_and_shelter(self):
+    def test_html_and_labels(self):
         html = gd.draft_html("ABOUT THIS PET\nTansy runs.\n\nGOOD TO KNOW\nShe jumps.\n\nThe shelter will help.")
         self.assertIn("<p><strong>ABOUT THIS PET</strong><br />\nTansy runs.</p>", html)
         self.assertIn("<p>The shelter will help.</p>", html)
         self.assertEqual(gd.attribute_labels({"Dogs": "Good with Dogs", "Other": "x"}), ["Dogs - Good with Dogs"])
-        self.assertEqual(gd.swap_shelter("A Hollowbrook Animal Rescue Diamond Dog", "Hollowbrook Animal Rescue"), "A FOHA Diamond Dog")
+
+    def html(self, draft, **request):
+        return gd.record_for({"draft": draft, "name": "Tansy", "shelter": "Hollowbrook Animal Rescue", **request})["html"]
+
+    def test_the_draft_takes_the_graders_shelter_name_and_then_its_wording(self):
+        grader = {"shelter": "Riverside", "wording": {" comes with training support:": " is a graduate:", "Riverside provides": "Riverside gives"}}
+        want = "<p>Tansy is a graduate: Riverside gives training.</p>"
+        for draft in (
+            "Tansy comes with training support: Hollowbrook Animal Rescue provides training.",
+            "Tansy comes with\ntraining support: hollowbrook Animal\nRescue provides training.",
+        ):
+            with self.subTest(draft):
+                self.assertEqual(self.html(draft, grader=grader), want)
+
+    def test_a_draft_is_unchanged_without_grader_settings(self):
+        draft = "Tansy comes with training support: Hollowbrook Animal Rescue provides training."
+        for request in ({}, {"grader": {"shelter": "", "wording": {}}}, {"grader": {"shelter": "Riverside", "wording": {}}, "shelter": ""}):
+            with self.subTest(request):
+                self.assertEqual(self.html(draft, **request), f"<p>{draft}</p>")
+
+    def test_a_backslash_in_the_settings_is_plain_text(self):
+        self.assertEqual(self.html("A Hollowbrook Animal Rescue dog", grader={"shelter": r"\1 Rescue", "wording": {}}), r"<p>A \1 Rescue dog</p>")
 
 
 class ClosingAndVoteTests(unittest.TestCase):
@@ -1054,6 +1074,101 @@ class RunnerTests(unittest.TestCase):
         state["stop"] = {"reason": "checkin-failed", "terminal": True, "cleared": False}
         dc.save_state(self.folder, state)
         self.assertEqual(self.run_cmd("trial", "--proposal", "x.json"), 2)
+
+    # ------------------------------------------------------------ the grader's settings
+
+    def settings(self, text=None, **changes):
+        """Write the corpus's `grader.json`, naming a folder and a key file that exist. None drops a key; `text` replaces the whole file."""
+        (self.corpus / "tools").mkdir(exist_ok=True)
+        (self.corpus / "tools.env").write_text("KEY=v\n", encoding="utf-8")
+        values = {"dir": "tools", "env_file": "tools.env", "shelter": "Riverside", "wording": {"a dog": "one dog"}, **changes}
+        path = self.corpus / "grader.json"
+        path.write_text(json.dumps({k: v for k, v in values.items() if v is not None}) if text is None else text, encoding="utf-8")
+        self.addCleanup(path.unlink, missing_ok=True)
+
+    def cli(self, *argv):
+        """Run a command with the settings it finds itself, not the test's Config. Returns the exit code and what it refused."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = rr.main(["--corpus", str(self.corpus), "--run", self.run_name, "--claude", str(self.tmp / "claude"), *argv])
+        return code, err.getvalue()
+
+    def config(self, *flags):
+        return rr.make_config(rr.build_parser().parse_args(["--corpus", str(self.corpus), "--run", "r", *flags, "analyze"]))
+
+    def test_the_settings_file_names_the_grader(self):
+        self.settings()
+        root = self.corpus.resolve()
+        cfg = self.config()
+        self.assertEqual((cfg.grader_dir, cfg.grader_shelter, cfg.grader_wording), (root / "tools", "Riverside", {"a dog": "one dog"}))
+        self.assertEqual(cfg.grader_cmd, ["uv", "run", "--frozen", "--env-file", str(root / "tools.env"), "--project", str(root / "tools"), "python", str(HILLCLIMB / "grade_draft.py")])
+        self.settings(dir="~/tools", wording=None)
+        with mock.patch.dict(os.environ, {"HOME": str(self.corpus)}):
+            cfg = self.config()
+        self.assertEqual((cfg.grader_dir, cfg.grader_wording), (root / "tools", {}))
+
+    def test_unusable_settings_are_refused_by_name(self):
+        cases = [({"text": "{"}, "not valid JSON"), ({"text": "[]"}, "JSON object")]
+        cases += [({key: bad}, f"`{key}`") for key in ("dir", "env_file", "shelter") for bad in (None, 3, " ")]
+        cases += [({key: "absent"}, f"`{key}`") for key in ("dir", "env_file")]
+        cases += [({"wording": bad}, "`wording`") for bad in (["x"], {"a": 1}, {"": "x"})]
+        for changes, named in cases:
+            with self.subTest(changes):
+                self.settings(**changes)
+                code, err = self.cli("run", "baseline", "--dry-run")
+                self.assertEqual(code, 2)
+                self.assertIn(named, err)
+
+    def test_grader_dir_replaces_the_folder_alone(self):
+        other = self.tmp / "other-tools"
+        other.mkdir()
+        code, err = self.cli("--grader-dir", str(other), "analyze")
+        self.assertEqual(code, 2)
+        self.assertIn("grader.json", err)
+        self.settings(dir=None)
+        cfg = self.config("--grader-dir", str(other))
+        self.assertEqual((cfg.grader_dir, cfg.grader_shelter), (other.resolve(), "Riverside"))
+
+    def test_commands_that_never_grade_ignore_the_settings(self):
+        self.init()
+        self.settings(text="{")
+        record = self.tmp / "ignored.md"
+        record.write_text("# Zed\n\nShelter: Hollowbrook\n", encoding="utf-8")
+        self.assertEqual(self.cli("spend", "--kind", "other", "--usd", "1")[0], 0)
+        self.assertEqual(self.cli("add-fresh", "zed", str(record))[0], 0)
+        self.assertIn("no stop is pending", self.cli("checkin", "--verdict", "pass")[1])
+
+    def test_without_a_grader_nothing_is_written_or_paid_for(self):
+        self.init()
+        before = sorted(p.name for p in self.folder.iterdir())
+        for command in (["run", "baseline"], ["probe"], ["trial", "--proposal", "x.json"], ["grade-texts", "--auto"], ["confirm"]):
+            with self.subTest(command):
+                code, err = self.cli(*command)
+                self.assertEqual(code, 2)
+                self.assertIn("grader.json", err)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), before)
+        self.assertFalse((self.folder / "baseline" / "traces").exists(), "no writer ran")
+        self.assertEqual(rr.spent(dc.load_state(self.folder)), 0)
+
+    def test_approval_never_drops_a_recorded_grader(self):
+        state = self.init()
+        state["fingerprint"]["grader_commit"] = "abc"
+        with self.assertRaisesRegex(rr.Refused, "grader.json"):
+            rr.approve(state, self.cfg, lambda changed, now: True)
+        self.assertEqual(state["fingerprint"]["grader_commit"], "abc")
+
+    def test_the_fingerprint_covers_the_graders_shelter_and_wording(self):
+        configs = (rr.Config(), rr.Config(grader_shelter="Riverside"), rr.Config(grader_wording={"a": "b"}))
+        self.assertEqual(len({rr.fingerprint(cfg)["grader_settings"] for cfg in configs}), 3)
+
+    def test_the_request_keeps_the_records_shelter_beside_the_graders(self):
+        cfg = rr.Config(grader_cmd=["grader"], grader_shelter="Riverside", grader_wording={"a": "b"})
+        info = {"name": "Tansy", "shelter": "Hollowbrook", "attributes": {}}
+        answer = mock.Mock(returncode=0, stdout='{"ok": true}', stderr="")
+        with mock.patch.object(rr.subprocess, "run", return_value=answer) as call:
+            rr.grade_text(cfg, "She runs.", info, rules_only=True)
+        request = json.loads(call.call_args.kwargs["input"])
+        self.assertEqual((request["shelter"], request["grader"]), ("Hollowbrook", {"shelter": "Riverside", "wording": {"a": "b"}}))
 
 
 class ProbeReportTests(unittest.TestCase):

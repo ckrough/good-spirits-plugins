@@ -105,7 +105,27 @@ The first pass (`2026-12-06`) used Brand Voice, `claude plugin eval`, and draft-
 
 `voice-loop/hillclimb/` is a second loop. It writes profiles with a working copy of the skill, grades them with the external profile grader, tries one edit at a time, and keeps an edit only when it raises the score without adding claims the record does not support. The tool is standard-library Python outside the plugin, so it never ships. `make check` tests it with stubs: no model call, no API key, no corpus. Running it needs the private grader checkout.
 
-Each run lives in `voice-loop/corpus/hillclimb/<run>/`. Every command takes `--corpus voice-loop/corpus --run <name>`. Point `FOHA_TOOLS_DIR` at a worktree of the grader pinned to one commit and keep it there for the whole run: the commit is part of the fingerprint, and the runner refuses to start when the grader, the harness files, or the prompts differ from it. The operator re-approves with `approve-fingerprint`, which asks at a terminal. Set `FOHA_PROJECT_DIR` to the project directory that holds the grader's `.env`. The writer config folder is the clean room above (`~/.claude-test`, or `HILLCLIMB_CONFIG_DIR`). Run the paid commands outside the Claude sandbox with `!`. The writer keeps the `Bash(python3:*)` and `Bash(cd:*)` grants of the clean room and is not OS-sandboxed, an accepted risk because the records it reads are operator-supplied; the runner passes it and the other model calls only an allowlisted environment, hashes each variant's plugin copy when it is made, and records an error row, never a score, when a run starts or ends with a different hash.
+Each run lives in `voice-loop/corpus/hillclimb/<run>/`. Every command takes `--corpus voice-loop/corpus --run <name>`.
+
+**Set the grader once**, in `voice-loop/corpus/grader.json`, which git ignores with the rest of the corpus:
+
+```json
+{
+  "dir": "~/path/to/the/grader/worktree",
+  "env_file": "~/path/to/the/grader/.env",
+  "shelter": "Riverside",
+  "wording": {" comes with training support:": " is in our support program:"}
+}
+```
+
+- `dir`: a worktree of the grader pinned to one commit. Keep it there for the whole run.
+- `env_file`: the file that holds the grader's API key.
+- `shelter`: the shelter name the grader expects. It replaces the record's shelter name in each draft before grading.
+- `wording` (optional): words in a draft, and the words the grader expects in their place. The grader matches its closing message word for word, so map the skill's wording to the grader's wherever they differ. Without a mapping it needs, the scores shift and nothing warns you.
+
+A relative path starts from the corpus folder, and `--grader-dir` replaces `dir` for one command. Without the file, the commands that grade refuse before any paid call.
+
+The grader's commit, its `shelter` and `wording`, the harness files, and the prompts make up the run's fingerprint, and the runner refuses to start when any of them changes. The operator re-approves with `approve-fingerprint`, which asks at a terminal. The writer config folder is the clean room above (`~/.claude-test`, or `HILLCLIMB_CONFIG_DIR`). Run the paid commands outside the Claude sandbox with `!`. The writer keeps the `Bash(python3:*)` and `Bash(cd:*)` grants of the clean room and is not OS-sandboxed, an accepted risk because the records it reads are operator-supplied; the runner passes it and the other model calls only an allowlisted environment, hashes each variant's plugin copy when it is made, and records an error row, never a score, when a run starts or ends with a different hash.
 
 **The probe comes first.** It asks whether the operator sees differences that the grader scores the same, before any money goes to rounds. It uses real, currently listed dogs drawn at random by a recorded seed, each given a pseudonym, with their records in `corpus/records/`:
 
@@ -124,7 +144,7 @@ Order of commands for a run on the built-in cases (`run_round.py` unless named):
 2. `run baseline --case <id>` as a smoke run: 3 drafts of one dog, which the full baseline then reuses. Then `run baseline` and `run baseline-repeat`: the unchanged skill twice, 3 drafts per case. The runner prints cases, drafts, model, and estimated cost first, and refuses a round that would pass the cap. A failed writer, grader, or parse goes to `errors.jsonl` and is retried by running the same command again; it is never scored.
 3. `grade-texts --auto [--manifest <file>]`: grades the eval ideals, the human profiles, and an empty draft. The manifest is a JSON list of `{"kind", "id", "case", "path"}`; kind `pair` adds `pair`, `side` (`A` or `B`), and `winner` for the decided blind pairs of the first pass, and kind `confirmed` adds `invented`, the details found invented by hand.
 4. `decide.py calibrate`: reports the noise floor, the room left, the controls, the grader's agreement with the blind pairs, and what the record check found in the confirmed drafts. The loop stops. `checkin --verdict pass` lets it go on.
-5. A round: `analyze` (proposer sees training rows only), `apply` (refuses edits outside the three editable files, to the frontmatter, the Diamond Dog message, a protected section, or a hard-rule phrase, past 30 added lines, or copying a corpus name or six words from a record), `run v<n>`, `decide.py decide v<n>`. `decide` returns `keep`, `revert`, or `redraw`; after `redraw`, run both the variant and the best again, then decide again.
+5. A round: `analyze` (proposer sees training rows only), `apply` (refuses edits outside the three editable files, to the frontmatter, the training support message, a protected section, or a hard-rule phrase, past 30 added lines, or copying a corpus name or six words from a record), `run v<n>`, `decide.py decide v<n>`. `decide` returns `keep`, `revert`, or `redraw`; after `redraw`, run both the variant and the best again, then decide again.
 6. `plant` then `run planted` and `decide.py decide planted`: a deliberately bad edit that must end in `revert`. It does not count as a round.
 7. After rounds 2 and 4: `decide.py packet --round N`, read the pairs, `decide.py verdict --round N P1 A` (and so on), `decide.py unblind --round N`, then `checkin --verdict pass|fail`. A check-in also fails when the best's unsupported claims have risen past the floor against the original.
 8. The loop ends at 6 rounds, 3 reverts in a row, or a failed check-in. `add-fresh <id> <record> --shelter <id>=<name>` registers fresh records; `confirm` then writes new drafts of the original and the best on the held-out and fresh cases, and the difference in `confirm/report.json` is the result. `spend --kind <k> --usd <n>` records a cost made outside the tool.

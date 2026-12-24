@@ -75,6 +75,10 @@ NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z '\-]{0,39}")
 # A dog's case id names files in the run folder.
 ID_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,39}")
 PROBE_MODEL = "claude-opus-5-5"
+# The grader's settings, in the corpus folder that git ignores.
+GRADER_FILE = "grader.json"
+GRADING = ("run", "probe", "trial", "grade-texts", "confirm")  # commands that need a grader
+NEVER_GRADING = ("spend", "checkin", "add-fresh")  # commands that do not read its settings
 
 
 class Refused(Exception):
@@ -97,6 +101,8 @@ class Config:
     config_dir: Path = field(default_factory=lambda: Path.home() / ".claude-test")
     grader_cmd: list[str] = field(default_factory=list)
     grader_dir: Path | None = None
+    grader_shelter: str = ""  # the shelter name the grader expects in a draft
+    grader_wording: dict[str, str] = field(default_factory=dict)  # draft wording to the grader's own
     analysis_model: str = "claude-opus-5-5"
     judge_model: str | None = None  # None: the grader's own default, so scores match its production grades
     repo: Path = REPO
@@ -115,9 +121,8 @@ class Config:
         return {**keep, "CLAUDE_CONFIG_DIR": str(self.config_dir)}
 
     def grader_env(self) -> dict[str, str]:
-        """The grader call's environment: the allowlist plus the project directory, the grader checkout, and uv's settings."""
-        extra = [k for k in os.environ if k in ("FOHA_PROJECT_DIR", "FOHA_TOOLS_DIR") or k.startswith("UV_")]
-        return self.env(*extra)
+        """The grader call's environment: the allowlist plus uv's settings. uv adds the variables in the grader's key file."""
+        return self.env(*[k for k in os.environ if k.startswith("UV_")])
 
 
 # ---------------------------------------------------------------- cost
@@ -226,9 +231,11 @@ def grader_commit(grader_dir: Path | None) -> str:
 
 
 def fingerprint(cfg: Config) -> dict[str, str]:
-    """The grader's commit, the harness files, and the prompts."""
+    """The grader's commit, the shelter name and wording it is given, the harness files, and the prompts."""
+    settings = json.dumps([cfg.grader_shelter, cfg.grader_wording])
     return {
         "grader_commit": grader_commit(cfg.grader_dir),
+        "grader_settings": hashlib.sha256(settings.encode()).hexdigest(),
         "harness": tree_hash(sorted(HERE.glob("*.py"))),
         "prompts": tree_hash(sorted((HERE / "prompts").glob("*.md"))),
     }
@@ -444,6 +451,7 @@ def grade_text(cfg: Config, text: str, info: dict[str, Any], *, rules_only: bool
     request = {
         "draft": text, "name": info["name"], "shelter": info["shelter"], "attributes": info["attributes"],
         "judge_model": cfg.judge_model, "runs": 3, "rules_only": rules_only, "allow_missing_sections": allow_missing,
+        "grader": {"shelter": cfg.grader_shelter, "wording": cfg.grader_wording},
     }  # fmt: skip
     try:
         done = subprocess.run(cfg.grader_cmd, input=json.dumps(request), env=cfg.grader_env(), capture_output=True, text=True, timeout=cfg.timeout, check=False)
@@ -1042,6 +1050,8 @@ def approve(state: dict[str, Any], cfg: Config, confirm: Any) -> list[str]:
     """Record the new fingerprint after `confirm()` says yes; returns what changed."""
     now = fingerprint(cfg)
     changed = [k for k in now if now[k] != state["fingerprint"].get(k)]
+    if now["grader_commit"] == "none" and "grader_commit" in changed:
+        raise Refused(f"this run was graded and no grader is set now: restore the corpus's {GRADER_FILE} first")
     if changed and confirm(changed, now):
         state["fingerprint"] = now
     return changed
@@ -1240,7 +1250,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--run", required=True)
     p.add_argument("--claude", default=os.environ.get("HILLCLIMB_CLAUDE", "claude"))
     p.add_argument("--config-dir", type=Path, default=Path(os.environ.get("HILLCLIMB_CONFIG_DIR", Path.home() / ".claude-test")))
-    p.add_argument("--grader-dir", type=Path, default=Path(os.environ["FOHA_TOOLS_DIR"]) if os.environ.get("FOHA_TOOLS_DIR") else None)
+    p.add_argument("--grader-dir", type=Path, help=f"the grader checkout, in place of `dir` in the corpus's {GRADER_FILE}")
     sub = p.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init")
     init.add_argument("--seed", type=int, default=SEED)
@@ -1284,12 +1294,49 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def load_grader(corpus: Path, grader_dir: Path | None) -> dict[str, Any] | None:
+    """The corpus's grader settings with their paths resolved, or None without a file. `grader_dir` replaces `dir`."""
+    path = corpus / GRADER_FILE
+    if not path.is_file():
+        if grader_dir:
+            raise Refused(f"--grader-dir replaces one setting, and there is no {path} to hold the others")
+        return None
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise Refused(f"{path} is not valid JSON: {error}") from error
+    if not isinstance(settings, dict):
+        raise Refused(f"{path} must hold a JSON object")
+    if grader_dir:
+        settings["dir"] = str(grader_dir.resolve())
+    for key in ("dir", "env_file", "shelter"):
+        if not isinstance(settings.get(key), str) or not settings[key].strip():
+            raise Refused(f"{path}: `{key}` is missing or is not text")
+    wording = settings.setdefault("wording", {})
+    if not isinstance(wording, dict) or not all(old.strip() and isinstance(new, str) for old, new in wording.items()):
+        raise Refused(f"{path}: `wording` must map text to text")
+    for key, exists in (("dir", Path.is_dir), ("env_file", Path.is_file)):
+        settings[key] = (corpus / Path(settings[key]).expanduser()).resolve()
+        if not exists(settings[key]):
+            raise Refused(f"{path}: `{key}` names {settings[key]}, which does not exist")
+    return settings
+
+
 def make_config(args: argparse.Namespace) -> Config:
-    """The Config the command line asks for: the grader runs through `uv` in its own project."""
-    cmd: list[str] = []
-    if args.grader_dir:
-        cmd = ["uv", "run", "--frozen", "--project", str(args.grader_dir), "python", str(HERE / "grade_draft.py")]
-    return Config(claude=args.claude.split(), config_dir=args.config_dir, grader_cmd=cmd, grader_dir=args.grader_dir)
+    """The Config the command line asks for: the grader runs through `uv` in its own project, with its own key file.
+
+    A command that grades is refused here without a grader, before it pays for a draft or copies a plugin.
+    """
+    cfg = Config(claude=args.claude.split(), config_dir=args.config_dir)
+    if args.command in NEVER_GRADING:
+        return cfg
+    grader = load_grader(args.corpus, args.grader_dir)
+    if grader:
+        cfg.grader_cmd = ["uv", "run", "--frozen", "--env-file", str(grader["env_file"]), "--project", str(grader["dir"]), "python", str(HERE / "grade_draft.py")]
+        cfg.grader_dir, cfg.grader_shelter, cfg.grader_wording = grader["dir"], grader["shelter"], grader["wording"]
+    elif args.command in GRADING:
+        raise Refused(f"`{args.command}` needs the grader: write {args.corpus / GRADER_FILE} (voice-loop/README.md shows it)")
+    return cfg
 
 
 HANDLERS = {
@@ -1301,9 +1348,9 @@ HANDLERS = {
 def main(argv: list[str] | None = None, cfg: Config | None = None) -> int:
     """Run one subcommand."""
     args = build_parser().parse_args(argv)
-    cfg = cfg or make_config(args)
     folder = dc.run_dir(args.corpus, args.run)
     try:
+        cfg = cfg or make_config(args)
         if args.command == "init":
             return cmd_init(cfg, folder, args)
         state = dc.load_state(folder)
