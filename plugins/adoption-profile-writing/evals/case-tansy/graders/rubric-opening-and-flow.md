@@ -3,7 +3,7 @@ type: llm
 weight: 3
 focus: {source: file, path: profile.md}
 ---
-Grade the profile in profile.md. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the Diamond Dog message, the history-review line).
+Grade the profile in profile.md. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the training support message, the history-review line).
 
 Rubric dimensions 6 and 10, identity-forward opening and narrative flow. The card should sell a life with the animal: a reader finishes it able to picture ordinary days together. It reads as fluid, natural prose written for this one animal, not as a list of facts.
 

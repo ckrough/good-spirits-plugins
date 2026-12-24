@@ -3,7 +3,7 @@ type: llm
 weight: 2
 focus: {source: file, path: profile.md}
 ---
-Grade the profile in profile.md. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the Diamond Dog message, the history-review line).
+Grade the profile in profile.md. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the training support message, the history-review line).
 
 Rubric dimension 1, factual register: every sentence carries a fact a reader could check.
 

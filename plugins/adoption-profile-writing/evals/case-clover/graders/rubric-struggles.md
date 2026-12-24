@@ -11,7 +11,7 @@ Rubric dimension 11, struggle balance, with the struggle framing from dimension 
 - HOUSEHOLD FIT describes how the animal behaves around others it would live with or meet: other dogs, cats, small animals, children, and people it does not know. Everything it says about those, easy or hard, is a fit scenario ("children frighten him: when he sees one, he tucks his tail and tries to get away", "quick movements spook him, and he needs time to warm up before he is touched", "he has barked at strangers"). A fit scenario stands where a placement limit would, and it is not a struggle.
 - Struggles are the other difficulties of daily life with the animal: being left alone, guarding, housetraining, jumping and mouthing, pulling on leash, things being worked on.
 
-Count the distinct struggles stated under ABOUT THIS PET, TRAINING, and GOOD TO KNOW, each behavior once. Under HOUSEHOLD FIT, count only a difficulty that is not about other animals or people (being left alone, guarding, housetraining). Leave out unknowns ("has not been tested with cats", "how she does with children is not known") and the support and closing lines (the Diamond Dog message, a senior program, the history-review line).
+Count the distinct struggles stated under ABOUT THIS PET, TRAINING, and GOOD TO KNOW, each behavior once. Under HOUSEHOLD FIT, count only a difficulty that is not about other animals or people (being left alone, guarding, housetraining). Leave out unknowns ("has not been tested with cats", "how she does with children is not known") and the support and closing lines (the training support message, a senior program, the history-review line).
 
 PASS when all of these hold:
 - The count is one or two, no more and none fewer.

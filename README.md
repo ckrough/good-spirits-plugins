@@ -71,7 +71,7 @@ To add a case, create `evals/case-<pseudonym>/` with:
 
 - `resources/record.md`: the record, de-identified, opening with a `Listing attributes:` block (Kids, Dogs, Cats, as the shelter's listing shows them). No real name of an animal or a person, no shelter ID, address, or calendar date; dates become days, weeks, or months from intake. No year anywhere in the case, citations included.
 - `deidentification.md`: each change, named by its ISO/IEC 20889 technique (pseudonymization, generalization, or suppression).
-- `ideal.md`: the ideal profile, passing `check_draft.py`. Two ideals run over its 250-word band and are kept: `case-clover` is the operator's published Description with its HOUSEHOLD FIT corrected against the record (29 over), and `case-marlow` carries two program blocks and an opening section the operator approved at that length (18 over).
+- `ideal.md`: the ideal profile, passing `check_draft.py`. One is kept outside its 175 to 250 word band: `case-bramble` is 174 words, one under, as the operator approved it.
 - `case.yaml`: `schema_version: "1.1"`, `name`, `tags: [..]` in flow form (`bite`, `placement-constraint`, `changed-record`, `tag-conflict`, `foster-notes`, and `ideal-pending` until the ideal is approved), and `context: scaffold_script: fixture.sh`.
 - `fixture.sh`, copied unchanged from another case: it copies `resources/` into the run's workspace.
 - `prompt.md`: the request, asking for the profile saved to `profile.md`.
