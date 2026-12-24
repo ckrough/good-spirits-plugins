@@ -70,7 +70,7 @@ The present-tense edit, adopted by the operator after the second one-edit trial,
    - The record check is an isolated `claude -p --output-format json` call whose JSON answer is validated in code. Two calls, and a third when they disagree on a flag. The claim count is the mean of the first two. Code drops a claim whose quote is not in the draft, and code detects the closing line; the model says only whether one is required.
    - The proposer's input is checked for each held-out id and name, and earlier edits are described by training results only.
    - A call with no usage record is charged an estimate.
-5. **Makefile, `README.md`, `voice-loop/README.md`, `CLAUDE.md`.** Lint and format cover `voice-loop/hillclimb`. The voice-loop section lists the commands in order and says to point `FOHA_TOOLS_DIR` at a worktree pinned to one grader commit.
+5. **Makefile, `README.md`, `voice-loop/README.md`, `CLAUDE.md`.** Lint and format cover `voice-loop/hillclimb`. The voice-loop section lists the commands in order and says to point the runner at a worktree pinned to one grader commit.
 6. **Rules-only comparison** against stored live pages, as Verification describes.
 7. **The probe, with tests.** This step comes first and ships alone, because its result decides whether steps 8 to 11 are worth building. It ends with `make check`.
    - `init --dog ID=RECORD` (repeatable, with `--draw-seed`) replaces the built-in cases when given. It copies each record into the run folder, records the seed, leaves `split` null, and sets a `probe` stop. `make_row` labels these rows `probe`. Without `--dog`, `init` works as before until step 8 replaces it.

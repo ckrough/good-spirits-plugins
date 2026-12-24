@@ -16,7 +16,7 @@ The plugin carries its own eval suite: 3 to 5 anonymized cases, each pairing an 
 
 ## Constraints
 
-- The eval tests the plugin and skill on their own: records in, Description out, scored against the operator's ideal examples, with no dependency on `foha-adoption-tools` or its profile grader (operator requirement).
+- The eval tests the plugin and skill on their own: records in, Description out, scored against the operator's ideal examples, with no dependency on the private grading tools or their profile grader (operator requirement).
 - The suite uses Claude Code's built-in `claude plugin eval`, with cases under the plugin's `evals/` directory (operator requirement, Claude Code plugin-evals documentation).
 - `claude plugin eval` has no grader that reads a reference-answer file, so each case's ideal Description is carried in the criteria of its `llm` graders, which judge the draft against it (Claude Code plugin-evals documentation, "Grader types").
 - goodspirits adds no dependencies and no lockfile (goodspirits `CLAUDE.md`, `Makefile`).
@@ -29,8 +29,8 @@ The plugin carries its own eval suite: 3 to 5 anonymized cases, each pairing an 
 - The judge model is named in the eval command, so scores from two runs compare only under the same judge (Anthropic model deprecations).
 - A Claude judge scoring a Claude draft is prone to self-enhancement and verbosity bias, so a score is a signal to read, not a verdict (Zheng et al. 2023, arXiv:2306.05685).
 - Results are read per case, and no decision rests on a set-wide average, since 3 to 5 cases cannot detect small differences between skill versions (Miller 2024, arXiv:2411.00640).
-- The residual risk that a case's text links it back to a published foha.org profile is accepted, since many profiles look alike (operator requirement).
-- FOHA's approval is not needed to publish the anonymized cases (operator requirement).
+- The residual risk that a case's text links it back to a published profile on the shelter's website is accepted, since many profiles look alike (operator requirement).
+- The shelter's approval is not needed to publish the anonymized cases (operator requirement).
 - Case records come from the ShelterLuv memo export and the behavior observations in `animal-rescue/adoption-profiles` (operator requirement).
 - The eval scores only the Description (the kennel card) text (operator requirement).
 

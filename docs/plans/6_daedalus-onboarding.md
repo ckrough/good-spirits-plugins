@@ -39,7 +39,7 @@ The files are written by hand from the `/daedalus:setup` templates instead of by
 
 1. Write `tests/test_check_draft.py` and `Makefile`, and commit when `make check` exits 0.
    - The test loads `check_draft.py` by path with `importlib` and pulls out the fenced card under `## Example` in `references/profile-template.md`.
-   - It substitutes `Polly` for `[Name]` and `Riverside` for `[Shelter]`. The Diamond Dog matcher's name and shelter slots do not accept square brackets, and the skill tells writers to replace both placeholders before running the checker.
+   - It substitutes `Pickle` for `[Name]` and `Riverside` for `[Shelter]`. The training support message matcher's name and shelter slots do not accept square brackets, and the skill tells writers to replace both placeholders before running the checker.
    - It writes the card to a temporary file, asserts that `main([path])` returns 0, and captures stdout with `contextlib.redirect_stdout`.
    - Two variants assert a return of 1: one with the TRAINING heading removed, and one with a first-person sentence added to ABOUT THIS PET.
    - The module docstring notes that the test depends on the example's heading, fence, and placeholders, so any change to that example lists this test in its plan.
@@ -73,7 +73,7 @@ No experiment warranted. `ruff check`, `claude plugin validate`, and the checker
 
 ## Architect review
 
-- Important: the template's example card fails `check_draft.py` as shipped, because the Diamond Dog matcher rejects the literal `[Name]` and `[Shelter]`, so step 1's main test would fail -> amended. The test substitutes a name and shelter first, and the Experiments line now says this was tested, not assumed. No Bug is filed: the skill tells writers to replace the placeholders before running the checker.
+- Important: the template's example card fails `check_draft.py` as shipped, because the training support message matcher rejects the literal `[Name]` and `[Shelter]`, so step 1's main test would fail -> amended. The test substitutes a name and shelter first, and the Experiments line now says this was tested, not assumed. No Bug is filed: the skill tells writers to replace the placeholders before running the checker.
 - Nit: the echo-only `setup` and bare `python3` depart from the contract's lockfile and `uv run --frozen` pattern, so interpreters can drift -> amended in part. CLAUDE.md now says why `setup` is a no-op. The interpreter is not pinned, because the script is standard-library only and has no dependencies to drift.
 - Nit: say whether steps 2-3 run `/daedalus:setup` or are hand-written -> amended. Context says they are hand-written because of four deviations, and Files matches the dry run.
 - Nit: fill REVIEW.md's `## Project specifics` -> amended in step 2.

@@ -1,6 +1,6 @@
 # Voice analysis loop
 
-This folder holds the maintainer steps for learning the adoption-profile voice from profiles that FOHA staff or volunteers wrote, and for testing whether a change to the skill changes what it writes. It sits outside the plugin folder, so a marketplace install does not copy it and its files never enter a release's `plugin_files`. Only edits to the skill's own files ship.
+This folder holds the maintainer steps for learning the adoption-profile voice from profiles that the shelter's staff or volunteers wrote, and for testing whether a change to the skill changes what it writes. It sits outside the plugin folder, so a marketplace install does not copy it and its files never enter a release's `plugin_files`. Only edits to the skill's own files ship.
 
 Each run of the loop is one pass. A pass is recorded in `voice-loop/passes/<YYYY-MM-DD>/`, de-identified and committed. The raw material lives in `voice-loop/corpus/`, which `.gitignore` excludes: it holds real profiles and records, so it is never committed.
 
@@ -37,7 +37,7 @@ Writer runs write into `~/.claude-test`, so they run outside the Claude sandbox.
 
 ## 1. Choose the corpus
 
-1. **Collect 10 profiles** written by FOHA staff or volunteers, with each dog's record where it can be had, one file per dog, named by a pseudonym: `corpus/profiles/<pseudonym>.md` and `corpus/records/<pseudonym>.md`, with the pseudonym-to-name key in `corpus/key.md`. Each profile is one the operator judges a good write-up, written by a person or drafted with an earlier version of this skill and heavily edited by a person before publishing. A ShelterLuv memos `.webarchive` converts to a record by reading its `WebMainResource` HTML; drop the Kennel Card / Website Memo section, which holds the published profile, and the ID and microchip lines, and order the entries by date. Keep the exports in `corpus/records/source/`.
+1. **Collect 10 profiles** written by the shelter's staff or volunteers, with each dog's record where it can be had, one file per dog, named by a pseudonym: `corpus/profiles/<pseudonym>.md` and `corpus/records/<pseudonym>.md`, with the pseudonym-to-name key in `corpus/key.md`. Each profile is one the operator judges a good write-up, written by a person or drafted with an earlier version of this skill and heavily edited by a person before publishing. A ShelterLuv memos `.webarchive` converts to a record by reading its `WebMainResource` HTML; drop the Kennel Card / Website Memo section, which holds the published profile, and the ID and microchip lines, and order the entries by date. Keep the exports in `corpus/records/source/`.
 2. **Make name-free copies** of the profiles in `corpus/brand-voice/input/`, with each dog's name as `[Name]`, the shelter's as `[Shelter]`, and other names as bracketed placeholders.
 3. **Write the current skill's drafts.** Run the base copy (below) three times on every record in the clean room. These are the comparison side of the paired reading and the base side of every test.
 

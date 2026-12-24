@@ -45,7 +45,7 @@ date: 2026-12-16
 21. A writer run counts only when its `init` event lists no plugin beyond the variant and Claude Code's built-ins, the served model is the pinned one, and `check_draft.py` ran.
 22. The runner refuses to start when the grader checkout's commit, the harness files, or the prompts differ from the fingerprint in `_state.json`. Only the operator re-approves a fingerprint.
 23. The runner sums cost from recorded usage, prints cases, drafts, model, and estimated cost before each paid step, and refuses one that would pass the cap in `_state.json` ($220).
-24. `apply` takes a proposal as exact replacements and refuses one that touches a file outside `SKILL.md`, `references/profile-template.md`, and `references/worked-example.md`; changes the frontmatter or the Diamond Dog message; drops a `HARD_RULE_MARKERS` phrase; edits a protected section; or grows `SKILL.md` more than 30 lines past the original.
+24. `apply` takes a proposal as exact replacements and refuses one that touches a file outside `SKILL.md`, `references/profile-template.md`, and `references/worked-example.md`; changes the frontmatter or the training support message; drops a `HARD_RULE_MARKERS` phrase; edits a protected section; or grows `SKILL.md` more than 30 lines past the original.
 25. `packet` writes its pairs in random order with a sealed key. `unblind` refuses until a verdict is recorded for every pair.
 26. Real names, records, drafts, and verdicts stay in the gitignored corpus. Committed files use pseudonyms.
 27. `make check` tests the tool with no model call, no API key, and no corpus.
@@ -57,7 +57,7 @@ Everything sits in `voice-loop/hillclimb/`, outside the plugin. All of it is sta
 | Module | Role |
 |---|---|
 | `run_round.py` | Builds the run, writes drafts, calls the grader, the record check, and the recorded-only judge, and saves rows. |
-| `grade_draft.py` | Run with `uv run --frozen --project "$FOHA_TOOLS_DIR"`. Reads `{draft, name, shelter, attributes}` as JSON on stdin and prints the scores, details, usage, and served model. |
+| `grade_draft.py` | Run with `uv run --frozen --project <grader checkout>`. Reads `{draft, name, shelter, attributes}` as JSON on stdin and prints the scores, details, usage, and served model. |
 | `decide.py` | Pure functions over rows and verdicts: guards, preference count, packets, the decision, and judge agreement. |
 | `edits.py` | Applies a proposal under requirement 24. |
 | `prompts/` | `analyze.md` for the proposer, `record-check.md` for the record check, `prefer.md` for the judge. |
