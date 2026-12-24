@@ -38,7 +38,7 @@ TRAINING
 GOOD TO KNOW
 [One or two light struggles, each in everyday words with an example, ending on where it happens or how it is improving.]
 [For an animal in a senior program: the shelter's program block, word for word.]
-[For a Diamond Dog: the Diamond Dog message, word for word, which carries both the support and the closing.]
+[For an animal in a training support program: the training support message, word for word, which carries both the support and the closing.]
 [Otherwise: one sentence naming any other support the animal comes with, then the history-review line when the record holds a serious incident or the card held back a struggle.]
 ```
 
@@ -103,7 +103,7 @@ This section tells an adopter what the animal already knows and what it is still
 - If the record shows the animal is house-trained or comfortable in a crate, include it: both are trained behaviors, like a cue. If the record does not say, leave it out. Shelters rarely learn either, and a guess can mislead an adopter.
 - Say what the animal is learning now, and who is teaching it when the record names someone ("her foster is working on more cues"). When the record names nobody, leave the gap out rather than writing that nothing has been worked on (`SKILL.md`, "Say who is working on it").
 - Describe how the animal responds to training if the record shows it, such as working eagerly for food or toys.
-- Leave program enrollment, such as the Diamond Dog Program, for GOOD TO KNOW.
+- Leave program enrollment, such as a training support program, for GOOD TO KNOW.
 - Describe what the animal does. Do not tell the adopter how to train or manage it; that guidance belongs in the adoption conversation, where staff can tailor it to the home.
 - Do not add conditions on the adopter, such as "needs an experienced owner." A list of what the animal knows tells a reader more than a label about who should adopt it.
 
@@ -132,14 +132,14 @@ This section keeps the card honest with a light touch: one or two struggles an a
 - Describe patterns, not single events. Something seen once is usually not a description of the animal. Leave out dates, who was there, and what led up to it.
 - Serious incidents do not go in the profile. A bite, an attack on another animal, guarding that made contact with a person or animal, anything involving a child, or a serious injury to a cat or small animal is discussed with the adopter in the consultation before they meet the animal. When the record includes one, or when the card held back a struggle, end the section with: "[Shelter] will review [Name]'s full history with you before you meet [him/her]."
 - Close with the support the animal comes with, in one sentence, if the record shows it is enrolled or eligible, such as a shelter's senior program. Name only what the record supports, and name it without explaining how to use it: "[Shelter] can provide training support before and after adoption" is a fact; "so work with the trainer on his guarding" is a handling instruction. Give the support sentence a paragraph of its own. Scoring tools commonly strip any line that names a program as boilerplate, so a disclosure sharing that line can disappear from the scored profile along with it.
-- **The program blocks close GOOD TO KNOW, after the struggles, in this order:** a senior program's block for an animal enrolled in one, then the Diamond Dog message for a Diamond Dog. Each goes in word for word with the name, pronouns, and shelter name filled in; change nothing else. The Diamond Dog message is the support line and the closing together, so a Diamond Dog's card carries no other meet-and-greet or history-review line. The draft checker flags a card that names the Diamond Dog program without its message.
+- **The program blocks close GOOD TO KNOW, after the struggles, in this order:** a senior program's block for an animal enrolled in one, then the training support message for an animal in a training or behavior support program, whatever the shelter calls it. Each goes in word for word with the name, pronouns, and shelter name filled in; change nothing else. The training support message is the support line and the closing together, so the card that has it carries no other meet-and-greet or history-review line. The draft checker flags a card that names a training or behavior support program, or uses part of the message, without the whole message. It cannot recognize a shelter's own name for its program, so check the record for one.
 
 A senior program block is the shelter's own description of its offer, such as a waived adoption fee or help with medical costs. Copy it from the shelter's adoption page as one paragraph, with the name and pronouns filled in, and add nothing to it.
 
-Diamond Dog message, two paragraphs:
+Training support message, two paragraphs:
 
 ```
-[Name] is a [Shelter] Diamond Dog: [Shelter] provides training and guidance to help you settle [him/her] into [his/her] new home, at no cost to you.
+[Name] comes with training support: [Shelter] provides training and guidance to help you settle [him/her] into [his/her] new home, at no cost to you.
 
 To meet [Name], please submit an adoption application. [Shelter] will then begin the matchmaking process, go over [his/her] full history with you, and set up a meet-and-greet. Thank you for considering [Name]!
 ```
@@ -158,14 +158,14 @@ The first is an observation about what has been written down. The second asserts
 
 One or two honest struggles make the rest of the card believable; a card with none reads as a card hiding something. A card that lists every difficulty in the record reads as a warning, and the reader leaves with a picture of the problems rather than the dog. How many struggles a card should carry is an editorial decision, not a research finding.
 
-Serious incidents and held-back struggles need a conversation. In the consultation, staff can explain the circumstances and answer questions before the adopter meets the animal, which a web page cannot do. The closing line, or the Diamond Dog message, tells the reader that conversation is coming.
+Serious incidents and held-back struggles need a conversation. In the consultation, staff can explain the circumstances and answer questions before the adopter meets the animal, which a web page cannot do. The closing line, or the training support message, tells the reader that conversation is coming.
 
 **Before moving on**
 
 - Does the whole card name one or two struggles, each with an example a reader can picture?
 - Are the struggle sentences under 20% of the card?
-- Does the record include a serious incident, or did the card hold back a struggle? If so, is the closing line or the Diamond Dog message present?
-- Does GOOD TO KNOW end with each program block the animal qualifies for, word for word, a senior program before Diamond Dog, and no other support or closing line for a Diamond Dog?
+- Does the record include a serious incident, or did the card hold back a struggle? If so, is the closing line or the training support message present?
+- Does GOOD TO KNOW end with each program block the animal qualifies for, word for word, a senior program's block before the training support message, and no other support or closing line beside that message?
 - If the card carries a page address, is it the first line, above ABOUT THIS PET?
 
 ## Rules across sections
@@ -183,11 +183,11 @@ Serious incidents and held-back struggles need a conversation. In the consultati
 
 A card can fill all four sections and still miss Likes or Struggles by never naming what the animal enjoys or what it finds hard. Stating a topic "not observed," "not known," or "has not been around cats" counts as covering it. House-training and crating belong in TRAINING when the record knows them, and a no-fault reason for being at the shelter belongs in ABOUT THIS PET. Neither is one of the seven topics: include each when the record supports it, and leave it out when the record does not know it or the reason cannot be published.
 
-**Program boilerplate is not profile copy.** A senior program block and an adoption-fee block describe the shelter's offer rather than the animal, and they do not count toward the word band wherever they sit: every sentence of such a block names the program, its fee waiver, its reimbursement, or the grant that funds it, and scoring tools strip those lines. The Diamond Dog message is profile copy and does count.
+**Program boilerplate is not profile copy.** A senior program block and an adoption-fee block describe the shelter's offer rather than the animal, and they do not count toward the word band wherever they sit: every sentence of such a block names the program, its fee waiver, its reimbursement, or the grant that funds it, and scoring tools strip those lines. The training support message is profile copy and does count.
 
 ## Example
 
-A finished profile for a Diamond Dog. The dog is invented to illustrate the rules; `[Name]` stands in for her name and `[Shelter]` for the shelter. Copy the format, the register, and how each sentence is built; the facts belong to one dog and do not transfer to another.
+A finished profile for a dog in a training support program. The dog is invented to illustrate the rules; `[Name]` stands in for her name and `[Shelter]` for the shelter. Copy the format, the register, and how each sentence is built; the facts belong to one dog and do not transfer to another.
 
 ```
 https://[shelter-website]/[animal-page]/
@@ -204,7 +204,7 @@ TRAINING
 GOOD TO KNOW
 [Name] jumps up to greet people when she is excited, mostly at her door, and it eases once she is out walking. She pulls toward joggers and bikes on walks and is learning to turn back to you.
 
-[Name] is a [Shelter] Diamond Dog: [Shelter] provides training and guidance to help you settle her into her new home, at no cost to you.
+[Name] comes with training support: [Shelter] provides training and guidance to help you settle her into her new home, at no cost to you.
 
 To meet [Name], please submit an adoption application. [Shelter] will then begin the matchmaking process, go over her full history with you, and set up a meet-and-greet. Thank you for considering [Name]!
 ```
@@ -214,15 +214,15 @@ What it shows:
 - The opening is a scene a reader can step into, and the rest of ABOUT THIS PET stays on what she seeks out: a knee to rest on, belly rubs, a stuffed toy.
 - Each dog answer names its situation: in a group of dogs, on leash. Cats are stated as not observed and children as not known, matching the tags, with no hedge attached.
 - GOOD TO KNOW names two light struggles a reader can picture, says where the jumping happens, and ends on progress. The card stays about the dog.
-- For a Diamond Dog, the Diamond Dog message names the support, the way to meet her, and the history review before the meet.
+- The training support message names the support, the way to meet her, and the history review before the meet.
 - The card tells shelter observations as life with her, the common case when a record has no foster notes.
 - The page address opens the card, so a listing-site reader sees the way to the shelter's page first.
 
 ## Word count
 
-Count the words in the four sections, including the support sentence and the closing lines of GOOD TO KNOW, and excluding the headings and any program boilerplate (an adoption-fee block, a senior program block). The target is 175 to 250 words. The Diamond Dog message counts, about 55 words depending on the name. That leaves a Diamond Dog about 195 words for everything else.
+Count the words in the four sections, including the support sentence and the closing lines of GOOD TO KNOW, and excluding the headings and any program boilerplate (an adoption-fee block, a senior program block). The target is 175 to 250 words. The training support message counts, about 55 words depending on the name. That leaves its card about 195 words for everything else.
 
-The example above is 238 words with a one-word name and shelter name, 41 of them in its two struggles. Measure with `scripts/check_draft.py`; estimates run low.
+The example above is 228 words with a one-word name and shelter name, 38 of them in its two struggles. Measure with `scripts/check_draft.py`; estimates run low.
 
 ## Sources
 

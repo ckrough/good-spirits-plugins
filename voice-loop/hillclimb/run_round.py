@@ -509,7 +509,7 @@ def validate_check(answer: dict[str, Any], draft: str) -> dict[str, Any]:
 
 
 def has_closing_line(draft: str) -> bool:
-    """Whether the draft carries the history-review line or the Diamond Dog message."""
+    """Whether the draft carries the history-review line or the training support message."""
     return re.search(r"full history with you", draft, re.IGNORECASE) is not None
 
 

@@ -51,7 +51,7 @@ The plugin is one skill: written instructions for Claude plus reference pages, a
 
 It includes one small script, [`check_draft.py`](skills/adoption-profile-writing/scripts/check_draft.py). When Python is available, Claude saves each draft as a Markdown file where it works, the same place Claude runs any other code for you, and runs the script on it. The script uses only Python's standard library. It reads that one draft file and prints a list of fixes. It makes no network connections and writes no files of its own.
 
-The script checks the headings, word count, and how much of the profile covers struggles. It also flags trait words, shelter-setting words, first-person pronouns, breed words, and banned phrases. For dogs in a Diamond Dog behavior program, it checks the standard closing message about that program. You don't need to run it yourself, and the skill checks drafts by hand when Python isn't there.
+The script checks the headings, word count, and how much of the profile covers struggles. It also flags trait words, shelter-setting words, first-person pronouns, breed words, and banned phrases. For animals in a training or behavior support program, it checks the standard closing message about that support. It can't recognize your shelter's own name for its program, so tell Claude when an animal is in one. You don't need to run it yourself, and the skill checks drafts by hand when Python isn't there.
 
 To run it yourself, from the `skills/adoption-profile-writing` folder:
 

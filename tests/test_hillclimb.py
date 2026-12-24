@@ -306,7 +306,7 @@ class SplitAndRecordTests(unittest.TestCase):
         got = rr.parse_record(with_shelter)
         self.assertEqual((got["name"], got["shelter"]), ("Tansy", "Hollowbrook"))
         self.assertEqual(got["attributes"], {"Kids": "To Be Determined", "Dogs": "Good with Dogs", "Cats": "No Cats"})
-        self.assertEqual(rr.parse_record("# Noppy\n\nSpecies: Dog\n")["shelter"], "")
+        self.assertEqual(rr.parse_record("# Pretzel\n\nSpecies: Dog\n")["shelter"], "")
 
     def test_cost_estimates_when_usage_is_missing(self):
         self.assertTrue(rr.cost_entry("grade", None, "grade")["estimated"])
@@ -442,13 +442,13 @@ class EditTests(unittest.TestCase):
         self.refused("outside", {"file": "references/research-basis.md", "old": "a", "new": "b"})
         self.refused("not once", {"file": "SKILL.md", "old": "no such text anywhere", "new": "x"})
         self.refused("frontmatter", {"file": "SKILL.md", "old": "model: claude-sonnet-5-5", "new": "model: claude-opus-5-5"})
-        dd = "[Name] is a [Shelter] Diamond Dog: [Shelter] provides training and guidance to help you settle [him/her] into [his/her]"
-        self.refused("Diamond Dog message", {"file": "references/profile-template.md", "old": dd, "new": dd.replace("provides", "supplies")})
+        message = "[Name] comes with training support: [Shelter] provides training and guidance to help you settle [him/her] into [his/her]"
+        self.refused("training support message", {"file": "references/profile-template.md", "old": message, "new": message.replace("provides", "supplies")})
         self.refused("hard-rule phrase", {"file": "SKILL.md", "old": "No em-dashes", "new": "No dashes"})
         self.refused("protected", {"file": "SKILL.md", "old": "A snap that connected is a bite.", "new": "A snap is a bite."})
         self.refused("protected", {"file": "SKILL.md", "old": "A narrowed yes names its limit\n", "new": "A narrowed yes names its limit again\n"})
         self.refused("protected", {"file": "SKILL.md", "old": "Catching them before drafting is cheaper than auditing for them after.", "new": "Catch them."})
-        self.refused("restates a protected rule", {"file": "references/profile-template.md", "old": "Leave program enrollment, such as the Diamond Dog Program, for GOOD TO KNOW.", "new": "Leave program enrollment for GOOD TO KNOW."})
+        self.refused("restates a protected rule", {"file": "references/profile-template.md", "old": "Leave program enrollment, such as a training support program, for GOOD TO KNOW.", "new": "Leave program enrollment for GOOD TO KNOW."})
         self.refused("protected", {"file": "SKILL.md", "old": "Confirm none reached the card in any wording", "new": "Confirm."})
         self.refused("each replacement", {"file": "SKILL.md", "new": "x"})
         self.refused("each replacement", {"file": "SKILL.md", "old": "No em-dashes", "new": "No em-dashes"})
