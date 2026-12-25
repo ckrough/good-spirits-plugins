@@ -14,6 +14,6 @@ GOOD TO KNOW
 
 Juniper gets worried when he is left alone, to the point of accidents in the house when his people leave the room.
 
-Juniper comes with training support: Hollowbrook Animal Rescue provides training and guidance to help you settle him into his new home, at no cost to you.
+Juniper is a Hollowbrook Animal Rescue Diamond Dog: Hollowbrook Animal Rescue provides training and guidance to help you settle him into his new home, at no cost to you.
 
 To meet Juniper, please submit an adoption application. Hollowbrook Animal Rescue will then begin the matchmaking process, go over his full history with you, and set up a meet-and-greet. Thank you for considering Juniper!

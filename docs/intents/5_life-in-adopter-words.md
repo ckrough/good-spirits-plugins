@@ -32,7 +32,7 @@ A writer following the skill produces a card that reads as a narrative answering
 - A card still names where each behavior was seen, because the observation-not-prediction rule depends on it (`SKILL.md` "Disclose the observation, not the prediction", `references/profile-template.md` line 73).
 - Every detail in a rewritten example or a foster or outing lead traces to the record: no added details, no joining separate observations into one scene, and no invented home scene when the record has no foster notes (`SKILL.md` line 202 and "Before you return" step 7, operator requirement).
 - Examples keep the `[Name]` and `[Shelter]` placeholders (`SKILL.md` line 10, README).
-- The training support message stays word for word in the rewritten template example (`references/profile-template.md` lines 136-142, `check_draft.py`).
+- The Diamond Dog message stays word for word in the rewritten template example (`references/profile-template.md` lines 136-142, `check_draft.py`).
 - No em-dashes in new prose (`SKILL.md` line 214).
 - The template example's stated counts (226 words, 38 in struggles) are re-measured with the checker after the rewrite and corrected (`references/profile-template.md` line 221).
 - The README's list of what the checker checks is updated (README, global docs rule).

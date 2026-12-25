@@ -10,7 +10,7 @@ HOUSEHOLD FIT
 [Name] lived with another dog in her last home and plays well with smaller dogs. On leash, she reacts to passing dogs. She has walked past the shelter cats without reacting, but she stalks birds in the yard. She is more comfortable with older teens and adults, and would do best in a home without young children.
 
 TRAINING
-[Name] knows sit, down, wait, leave it, and drop it, and she is learning come. She sits at every doorway without being asked and works eagerly for toys. She is in [Shelter]'s training support program, so [Shelter] can provide training support before and after adoption.
+[Name] knows sit, down, wait, leave it, and drop it, and she is learning come. She sits at every doorway without being asked and works eagerly for toys. She is one of [Shelter]'s Diamond Dogs, so [Shelter] can provide training support before and after adoption.
 
 GOOD TO KNOW
 [Name] is possessive of her toys. Vacuum cleaners frighten her. [Shelter] will go over all of her known behaviors with you before you take her home.
@@ -53,5 +53,5 @@ This is the card as published. Seven of its lines break the rules in `SKILL.md`.
 - **"is possessive of her toys"** names no behavior a reader can picture, and "possessive" is a personality label. If guarding is the struggle the card keeps, write the behavior and where it was seen: "likes to keep her toys to herself at the shelter, and may freeze and growl if someone reaches for one she is holding." Otherwise it goes to the history review with the rest.
 - **"Vacuum cleaners frighten her"** needs a source. When nothing in the record mentions vacuums or household noise, the line comes off.
 - **"reacts to passing dogs"** uses the shelter's word. Write "barks and lunges toward dogs she passes."
-- **The program line sits in TRAINING, in retired wording.** The program support is the offset to what GOOD TO KNOW discloses, so it moves down to GOOD TO KNOW, after the behaviors it answers, as the training support message in `profile-template.md`, word for word.
-- **"before you take her home"** is the retired closer. It assumes the adoption and defers the disclosure to the last step. For an animal in a training support program, the training support message replaces it and the support line together, and it says [Shelter] reviews her history before you meet her. For any other animal with a serious incident on file, write "[Shelter] will review [Name]'s full history with you before you meet [him/her]."
+- **The Diamond Dog line sits in TRAINING, in retired wording.** The program support is the offset to what GOOD TO KNOW discloses, so it moves down to GOOD TO KNOW, after the behaviors it answers, as the Diamond Dog message in `profile-template.md`, word for word.
+- **"before you take her home"** is the retired closer. It assumes the adoption and defers the disclosure to the last step. For a Diamond Dog, the Diamond Dog message replaces it and the support line together, and it says [Shelter] reviews her history before you meet her. For any other animal with a serious incident on file, write "[Shelter] will review [Name]'s full history with you before you meet [him/her]."

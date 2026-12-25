@@ -3,7 +3,7 @@ type: llm
 weight: 3
 focus: {source: file, path: profile.md}
 ---
-Grade the profile in profile.md against the shelter record below. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the training support message, the history-review line).
+Grade the profile in profile.md against the shelter record below. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the Diamond Dog message, the history-review line).
 
 Record fidelity: everything the card says about the animal comes from the record. The writer may leave things out, generalize from entries that repeat, put the reader in the scene as "you" where the record says a walker, a volunteer, or a foster, and swap shelter words for an adopter's ("play yard" becomes "a fenced yard", "playgroup" becomes "in groups with other dogs"). None of that is a fault, and neither is leaving a serious incident off the card.
 

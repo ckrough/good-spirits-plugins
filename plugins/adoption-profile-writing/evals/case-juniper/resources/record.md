@@ -42,7 +42,7 @@ I removed the "only submissive female dogs" note today. It's completely not true
 
 ## Month 8, memo (disclaimer)
 
-Juniper is in the training support program. A dog in this program has been with the shelter for a longer than average time and/or may have a behavior concern that makes it harder to find an adopter. The shelter may provide a pre-approved amount of training to support the dog's transition into the new home.
+Juniper is a Diamond Dog. A Diamond Dog is a dog who has been with the shelter for a longer than average time and/or may have a behavior concern that makes it harder to find an adopter. The shelter may provide a pre-approved amount of training to support the dog's transition into the new home.
 
 ## Month 9, volunteer walk note
 

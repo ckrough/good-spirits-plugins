@@ -9,7 +9,7 @@ date: 2026-11-29
 ## Requirements
 
 1. `voice-loop/README.md` at the repository root holds the maintainer steps for the loop, in order: choose the corpus, run Brand Voice, gate the findings, draft the edits, compare the held-out dogs, and decide what merges. A maintainer who has not seen this issue can run a pass from it alone.
-2. The steps fix the corpus shape: about 10 profiles written by the shelter's staff or volunteers, 7 analyzed and 3 held out, plus 3 to 5 stilted drafts the current skill writes on its pinned model (`claude-sonnet-5-5`) from the records of the 7 analyzed dogs.
+2. The steps fix the corpus shape: about 10 profiles written by FOHA staff or volunteers, 7 analyzed and 3 held out, plus 3 to 5 stilted drafts the current skill writes on its pinned model (`claude-sonnet-5-5`) from the records of the 7 analyzed dogs.
 3. `voice-loop/corpus/` is listed in `.gitignore`. The raw corpus (the human-written profiles, the stilted drafts, the records, and Brand Voice's generated guide) lives there or outside the repository, and `git ls-files voice-loop/corpus` prints nothing.
 4. The steps run Brand Voice's `guideline-generation` on the 7 analyzed profiles as uploaded documents only, with no discover-brand, Gong, Granola, or Notion input, and ask for observable features of the prose only.
 5. Each pass is recorded in a committed folder `voice-loop/passes/<YYYY-MM-DD>/` holding `corpus.md`, `findings.md`, `edits.md`, `comparison.md`, and `deidentification.md`. No file in it names a real animal, person, or shelter ID, or holds a calendar date or year beyond the folder name.
@@ -19,7 +19,7 @@ date: 2026-11-29
 9. `SKILL.md` points to `references/voice-examples.md` from procedure step 4 and from the References table.
 10. The `<human>` excerpts are not checked by `check_draft.py` or by any automated test.
 11. The pairs vary in their openings, length, and phrasing, and draw on at least two of the four sections. The operator judges this when approving each edit.
-12. `SKILL.md` stays under 500 lines, and these hard rules are still present in it: the one-or-two-struggles rule, the five serious incidents and the required closing line, the training support message kept word for word, the `[Name]`/`[Shelter]` placeholders, "Stay inside the record", and "No em-dashes".
+12. `SKILL.md` stays under 500 lines, and these hard rules are still present in it: the one-or-two-struggles rule, the five serious incidents and the required closing line, the Diamond Dog message kept word for word, the `[Name]`/`[Shelter]` placeholders, "Stay inside the record", and "No em-dashes".
 13. `voice-loop/README.md` names the naturalness criteria for the blind read, and `comparison.md` copies them before any redraft is read.
 14. For each held-out dog and each candidate edit, `comparison.md` records:
     - the score from the plugin's eval graders on the current skill's draft and on the edited skill's draft, with each grader's verdict
@@ -57,7 +57,7 @@ tests/test_voice_loop.py          # standard-library checks for requirements 3, 
 
 **Flow of one pass.**
 
-1. The maintainer gathers 10 shelter-written profiles and their records into `voice-loop/corpus/`, splits them 7/3, and has the current skill draft profiles for 3 to 5 of the 7 analyzed records. The drafts that read as stiff become the negatives.
+1. The maintainer gathers 10 FOHA-written profiles and their records into `voice-loop/corpus/`, splits them 7/3, and has the current skill draft profiles for 3 to 5 of the 7 analyzed records. The drafts that read as stiff become the negatives.
 2. Brand Voice runs once on the 7, on the maintainer's machine, under requirement 4. Its guide is saved to `voice-loop/corpus/`.
 3. The maintainer checks each finding against the 7 profiles and the negatives by hand, then writes `findings.md`.
 4. Each High finding becomes one candidate edit, drafted on the issue branch. A pair goes in `voice-examples.md` with its excerpts taken from the analyzed profiles and the negatives, de-identified. A rule deletion or rewording goes in `SKILL.md` or `profile-template.md`. Each candidate is shown to the operator, and its approval date goes in `edits.md` before it is committed.
@@ -84,7 +84,7 @@ They are fixed before any redraft is read, so they cannot be chosen to fit a res
 
 ```
 <example>
-<human>[An excerpt from a shelter-written profile, de-identified.]</human>
+<human>[An excerpt from a FOHA-written profile, de-identified.]</human>
 <stilted>[The same content as the current skill wrote it.]</stilted>
 </example>
 What the human version does: [one sentence, stated as what to do].
@@ -110,7 +110,7 @@ It runs in `make test`, so CI checks it.
 
 ## Flagged concerns
 
-- **Departures from the intent, by operator decision on 2026-11-29.** The held-out comparison uses this plugin's eval rubric and graders in place of the shelter's profile grader that the intent names. `diogenes:audit` is read as naturalness evidence, not accuracy. It stays a no-regression gate under requirement 15. The intent's acceptance criterion that each human-side example passes `check_draft.py` is dropped, because the examples are not checked.
+- **Departures from the intent, by operator decision on 2026-11-29.** The held-out comparison uses this plugin's eval rubric and graders in place of the FOHA profile grader that the intent names. `diogenes:audit` is read as naturalness evidence, not accuracy. It stays a no-regression gate under requirement 15. The intent's acceptance criterion that each human-side example passes `check_draft.py` is dropped, because the examples are not checked.
 - **Amendment by operator decision after the first pass.** The first pass compared single drafts and graded them against facts drawn from one published profile per dog, which measured agreement with those samples rather than what the skill does. The second pass, and passes after it, replace requirements 6, 14, 15, and 21 as follows:
   - **Clean room (all requirements).** Every writer run uses a separate `CLAUDE_CONFIG_DIR` with `syncClaudeAiPlugins: false`, `--setting-sources user`, `--strict-mcp-config`, and `--no-session-persistence`, runs from an empty folder holding only the record, loads only the skill copy under test with `--plugin-dir`, and may run `python3` so `check_draft.py` runs. Every analysis and judging call runs through `claude -p` with no settings sources, MCP servers, slash commands, or tools. Each run's init event is checked for plugins other than the copy under test and the built-ins.
   - **Requirement 6.** Candidate behaviors come from a paired reading: for each analyzed dog with a record, an isolated `claude-opus-5-5` call reads the human profile beside clean-room drafts of the current skill for the same record and names what the human version does that the drafts do not, as behaviors a reader could check in a draft. A behavior is carried when it shows in at least 2 of the 3 pairs and in no current-skill draft of that dog. Brand Voice is no longer required.

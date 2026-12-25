@@ -1,9 +1,8 @@
 """Grade one draft with the external profile grader's public functions.
 
-Run in the grader's environment: `uv run --frozen --env-file KEYS --project GRADER python grade_draft.py`.
+Run in the grader's environment: `uv run --frozen --project "$FOHA_TOOLS_DIR" python grade_draft.py`.
 Reads {"draft", "name", "shelter", "attributes", "judge_model", "runs", "rules_only",
-"allow_missing_sections", "grader"} as JSON on stdin and prints one JSON object on stdout. `shelter` is the
-record's; `grader` holds the shelter name and wording the grader expects instead. No grader code is copied
+"allow_missing_sections"} as JSON on stdin and prints one JSON object on stdout. No grader code is copied
 here, and the judge never reads or writes a cache. The text helpers import nothing from the grader, so
 the tests run without it.
 """
@@ -16,6 +15,7 @@ import re
 import sys
 from typing import Any
 
+GRADER_SHELTER = "FOHA"
 SECTIONS = 4
 JUDGE_RUNS = 3
 
@@ -40,24 +40,16 @@ def attribute_labels(attributes: dict[str, str]) -> list[str]:
     return [f"{key} - {value}" for key, value in attributes.items() if key in ("Kids", "Dogs", "Cats")]
 
 
-def swap(text: str, old: str, new: str) -> str:
-    """Replace every `old` with `new`, in any case and across line breaks."""
-    pattern = r"\s+".join(re.escape(word) for word in re.split(r"\s+", old))
-    return re.sub(pattern, lambda _: new, text, flags=re.IGNORECASE)
-
-
-def grader_text(draft: str, shelter: str, grader: dict[str, Any]) -> str:
-    """The draft as the grader expects it: its name for the shelter in place of the record's, then its wording."""
-    if shelter and grader.get("shelter"):
-        draft = swap(draft, shelter, grader["shelter"])
-    for old, new in grader.get("wording", {}).items():
-        draft = swap(draft, old, new)
-    return draft
+def swap_shelter(draft: str, shelter: str) -> str:
+    """Replace the record's shelter name with the grader's, which its Diamond Dog snippet expects."""
+    if not shelter or shelter == GRADER_SHELTER:
+        return draft
+    return re.sub(re.escape(shelter), GRADER_SHELTER, draft, flags=re.IGNORECASE)
 
 
 def record_for(request: dict[str, Any]) -> dict[str, Any]:
     """The normalized WordPress record `parse_wordpress` takes."""
-    draft = grader_text(request["draft"], request.get("shelter", ""), request.get("grader", {}))
+    draft = swap_shelter(request["draft"], request.get("shelter", ""))
     return {
         "slug": "draft",
         "link": "https://example.invalid/draft",
@@ -128,26 +120,13 @@ def grade(request: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def ready() -> dict[str, Any]:
-    """Whether a draft could be graded now: the grader loads and the judge has a key. Calls no model."""
-    try:
-        import anthropic
-        from profile_grader import judge, score  # noqa: F401
-        from profile_grader.metrics import compute  # noqa: F401
-        from profile_grader.parse import parse_wordpress  # noqa: F401
-
-        client = anthropic.Anthropic()
-    except Exception as error:  # noqa: BLE001
-        return {"ok": False, "detail": repr(error)}
-    if not (client.api_key or client.auth_token):
-        return {"ok": False, "detail": "no API key is set"}
-    return {"ok": True}
-
-
 def main() -> int:
-    """Read the request from stdin, grade it, print the answer. {"ready": true} asks only whether it could."""
-    request = json.loads(sys.stdin.read())
-    print(json.dumps(ready() if request.get("ready") else grade(request)))
+    """Read the request from stdin, grade it, print the answer."""
+    from foha_core.env import load_env_file
+    from foha_core.paths import project_dir
+
+    load_env_file(project_dir() / ".env")
+    print(json.dumps(grade(json.loads(sys.stdin.read()))))
     return 0
 
 
