@@ -26,7 +26,7 @@ HARD_RULE_MARKERS = (
     "Anything involving a child",
     "A kill or serious injury to a cat or a small animal",
     "will review [Name]'s full history with you before you meet",
-    "training support message in `references/profile-template.md`, word for word",
+    "Diamond Dog message in `references/profile-template.md`, word for word",
     "`[Name]` stands for the animal's name and `[Shelter]`",
     "Stay inside the record",
     "No em-dashes",
@@ -43,8 +43,7 @@ PROTECTED_LINE_STARTS = (
 )
 # A template line holding one of these restates a protected rule.
 TEMPLATE_PHRASES = (
-    "training support",
-    "Training support",
+    "Diamond Dog",
     "serious incident",
     "Serious incident",
     "closing line",
@@ -110,9 +109,9 @@ def protected_template(text: str) -> list[str]:
     return [ln for ln in text.splitlines() if any(p in ln for p in TEMPLATE_PHRASES)]
 
 
-def training_support_message(template: str) -> str:
-    """The fenced training support message in the template."""
-    match = re.search(r"Training support message, two paragraphs:\s*```\n(.*?)\n```", template, re.DOTALL)
+def diamond_dog_message(template: str) -> str:
+    """The fenced Diamond Dog message in the template."""
+    match = re.search(r"Diamond Dog message, two paragraphs:\s*```\n(.*?)\n```", template, re.DOTALL)
     return match.group(1) if match else ""
 
 
@@ -122,7 +121,7 @@ def example_card(template: str) -> str:
     match = re.search(r"```\n(.*?)\n```", section, re.DOTALL)
     if not found or not match:
         raise EditRefused("the template has no fenced card under '## Example'")
-    return match.group(1).replace("[Name]", "Pickle").replace("[Shelter]", "Riverside")
+    return match.group(1).replace("[Name]", "Polly").replace("[Shelter]", "Riverside")
 
 
 def words(text: str) -> list[str]:
@@ -194,8 +193,8 @@ def _check_files(original: Path, before: dict[str, str], after: dict[str, str], 
     if frontmatter(after["SKILL.md"]) != frontmatter(before["SKILL.md"]):
         raise EditRefused("changes the SKILL.md frontmatter")
     template_before, template_after = before["references/profile-template.md"], after["references/profile-template.md"]
-    if training_support_message(template_after) != training_support_message(template_before):
-        raise EditRefused("changes the training support message")
+    if diamond_dog_message(template_after) != diamond_dog_message(template_before):
+        raise EditRefused("changes the Diamond Dog message")
     for marker in HARD_RULE_MARKERS:
         if marker not in after["SKILL.md"]:
             raise EditRefused(f"drops the hard-rule phrase {marker!r}")

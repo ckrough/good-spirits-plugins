@@ -49,13 +49,13 @@ Steps 2, 3, and 4 start after step 1 commits. Each parallel step stages and comm
 2. **Template.** This runs after step 1 and in parallel with steps 3 and 4. Commit when `make check` exits 0.
    - Line 54: "a stray intake" becomes "arriving as a stray".
    - Line 73: the examples become "in a group of dogs, on leash, at the shelter, or living in a home."
-   - Rewrite the example card. The facts, the page address line, the support sentence, and the closing lines stay as they are, and so does the training support message, character for character:
+   - Rewrite the example card. The facts, the page address line, the support sentence, and the closing lines stay as they are, and so does the Diamond Dog message, character for character:
      - ABOUT THIS PET opens "On a couch at the shelter, [Name] stretches out beside whoever is reading and rests her chin on their knee." and ends "After walks, she carries a stuffed toy back inside with her."
      - HOUSEHOLD FIT opens "In groups of dogs at the shelter, [Name] plays chase with dogs her size,".
      - TRAINING reads "She waits at her door until her walker says "okay,"".
      - GOOD TO KNOW reads "mostly when she greets people at her door, and it eases once she is out walking."
    - "What it shows": the household bullet's settings become "groups of dogs at the shelter, on leash". Add one bullet saying the card tells shelter observations as life with her, the common case when a record has no foster notes.
-   - Line 221: set the word and struggle counts from a checker run on the card with Pickle and Riverside filled in, the one-word names the sentence describes.
+   - Line 221: set the word and struggle counts from a checker run on the card with Polly and Riverside filled in, the one-word names the sentence describes.
    - In `tests/test_check_draft.py`, add `test_example_card_has_no_shelter_setting_words`. It asserts that the example card's stdout contains `Shelter-setting words (review: name the setting in adopter words): none`.
 3. **`SKILL.md`.** This runs after step 1 and in parallel with steps 2 and 4. Commit when `make check` exits 0.
    - Under the "Plain words, not clinical ones" table, add one paragraph. It says shelter place and routine names (kennel, run, play yard, playgroup, quiet room, intake, and the shelter's own location names) are shelter vocabulary, citing Humane World for Animals (2025) p. 19, "Avoid shelter jargon". It also says the card still names where each behavior was seen, in adopter words, because the observation-not-prediction rule depends on the setting.
@@ -88,7 +88,7 @@ Steps 2, 3, and 4 start after step 1 commits. Each parallel step stages and comm
 - `test_shelter_setting_words_do_not_fail`: a card with shelter words still exits 0 and lists them on the review line (requirement 10).
 - `test_example_card_has_no_shelter_setting_words`: the rewritten example reports `none` (requirement 13).
 
-The three existing tests keep passing against the rewritten example, which proves it still passes the checker, with the training support message intact.
+The three existing tests keep passing against the rewritten example, which proves it still passes the checker, with the Diamond Dog message intact.
 
 ## Verification
 
@@ -101,7 +101,7 @@ The three existing tests keep passing against the rewritten example, which prove
   - `research-basis.md`: line 93 ("kennel cards") and the new paragraph's mention of the list.
 - Each "What gets published" cell of the new `SKILL.md` table, run through `shelter_setting_hits`, returns `[]` (requirement 2).
 - `git diff main -- plugins` adds no em-dash (`grep -c "—"` on added lines is 0), adds no non-stdlib `import`, and deletes no disclosure-rule sentence.
-- The training support message in the example matches `profile-template.md` lines 138-142 character for character.
+- The Diamond Dog message in the example matches `profile-template.md` lines 138-142 character for character.
 - `sh "/Users/ckrough/.claude/plugins/cache/backchain/daedalus/12.3.1/scripts/daedalus.sh" check-docs` reports 0 problems.
 
 ## Experiments

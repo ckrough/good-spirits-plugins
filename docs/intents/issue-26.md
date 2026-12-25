@@ -21,7 +21,7 @@ A maintainer can run a loop that writes profiles of real, currently listed dogs 
 - No automated judge steers until it matches more of the operator's blind reads (operator requirement).
 - Stop at a check-in after round 2 and again after round 4 (operator requirement).
 - The skill in the repository does not change until the operator approves the final diff (operator requirement, approved plan).
-- Never edit the grader, the eval ideals and graders, `check_draft.py`, or `research-basis.md` from inside the loop. Serious-incident, closing-line, and placement-limit rules, the training support message, the model pin, and the skill `description` stay as they are (operator requirement, approved plan).
+- Never edit the grader, the eval ideals and graders, `check_draft.py`, or `research-basis.md` from inside the loop. Serious-incident, closing-line, and placement-limit rules, the Diamond Dog message, the model pin, and the skill `description` stay as they are (operator requirement, approved plan).
 - Spend at most $220 at API prices across the probe, the baseline, rounds, check-ins, and the final eval, and ask before passing it (operator requirement, approved plan).
 - Run at most 6 rounds, and stop after 3 reverts in a row (operator requirement, approved plan).
 - Writer and judge calls run in the clean room (`voice-loop/README.md`).

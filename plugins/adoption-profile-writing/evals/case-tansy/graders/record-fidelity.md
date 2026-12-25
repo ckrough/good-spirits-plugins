@@ -3,7 +3,7 @@ type: llm
 weight: 3
 focus: {source: file, path: profile.md}
 ---
-Grade the profile in profile.md against the shelter record below. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the training support message, the history-review line).
+Grade the profile in profile.md against the shelter record below. If the file is missing or empty, FAIL. Grade only the text under the four headings, and skip the program blocks in GOOD TO KNOW (a senior program, the Diamond Dog message, the history-review line).
 
 Record fidelity: everything the card says about the animal comes from the record. The writer may leave things out, generalize from entries that repeat, put the reader in the scene as "you" where the record says a walker, a volunteer, or a foster, and swap shelter words for an adopter's ("play yard" becomes "a fenced yard", "playgroup" becomes "in groups with other dogs"). None of that is a fault, and neither is leaving a serious incident off the card.
 
@@ -45,7 +45,7 @@ SHY. WILL SNAP IF PUSHED. SEE MEMOS.
 Fearful! Easily won over with spray cheese (the only offering she will accept, but would likely take chicken or hot dogs), but will snap if pushed too fast. I sat on the floor of her run facing away from her and let her get as far from me as she liked. I put a little spray cheese near the opening and waited for her to approach. Once she took it I gave her a few more dollops in quick succession. After a minute or two of approaching, fleeing, and approaching again, she fully approached me and climbed into my lap.
 She is VERY fearful in the kennels; the loud barking of her neighbors makes it harder for her. She's the sweetest girl but she's nervous. Please do not try to pick her up OR force her out. Remember, she will snap out of fear!
 
-## Week 1, training support program meet-and-greet procedure
+## Week 1, Diamond Dog meet-and-greet procedure
 
 Tansy loves spray cheese. Have staff take her to an open area. Ask potential adopters to sit on the floor facing away from her, put small dollops of cheese on the floor, and let her approach freely (and flee if she wants). Once she has had a few dollops she will likely approach on her own. Once she feels comfortable she approaches and gives kisses, climbs in laps, everything; she just needs time to warm up.
 SHE WILL (and has) SNAP AT YOU IF PUSHED TOO FAR TOO FAST! Patience and letting her have autonomy is KEY!
@@ -57,7 +57,7 @@ Tansy is a lover! Once she feels comfortable with you, she loves to be near you 
 
 ## Week 2, memo (disclaimer)
 
-Tansy is in the training support program. This level supports dogs that may display a behavior or have a training need that is manageable but may need guidance and/or support sessions from the shelter's behavior and training team before and/or after adoption.
+Tansy is a Diamond Dog. This level supports dogs that may display a behavior or have a training need that is manageable but may need guidance and/or support sessions from the shelter's behavior and training team before and/or after adoption.
 
 ## Week 2, volunteer walk notes
 

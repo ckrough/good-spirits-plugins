@@ -14,6 +14,6 @@ GOOD TO KNOW
 
 Tansy takes time to warm up to new people: on walks she may bark, growl, and pull toward a stranger, and months of practice with her foster have made her calmer. When she is excited to see you she jumps and mouths.
 
-Tansy comes with training support: Hollowbrook Animal Rescue provides training and guidance to help you settle her into her new home, at no cost to you.
+Tansy is a Hollowbrook Animal Rescue Diamond Dog: Hollowbrook Animal Rescue provides training and guidance to help you settle her into her new home, at no cost to you.
 
 To meet Tansy, please submit an adoption application. Hollowbrook Animal Rescue will then begin the matchmaking process, go over her full history with you, and set up a meet-and-greet. Thank you for considering Tansy!

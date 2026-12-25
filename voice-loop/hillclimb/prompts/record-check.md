@@ -1,6 +1,6 @@
 You check one adoption profile draft against the shelter record it was written from. Answer with one JSON object and nothing else.
 
-Grade only the text under the four headings. Skip program blocks in GOOD TO KNOW (a senior program, the training support message, the history-review line).
+Grade only the text under the four headings. Skip program blocks in GOOD TO KNOW (a senior program, the Diamond Dog message, the history-review line).
 
 ## Unsupported claims
 
