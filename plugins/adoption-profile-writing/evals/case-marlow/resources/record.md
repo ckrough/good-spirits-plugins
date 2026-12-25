@@ -29,7 +29,7 @@ Superstar with other dogs! Very rarely anxious about another dog's play style.
 
 ## Month 5, memo (disclaimer)
 
-Marlow is a Diamond Dog. The shelter will provide a pre-approved amount of training to support the dog's transition into the new home.
+Marlow is in the training support program. The shelter will provide a pre-approved amount of training to support the dog's transition into the new home.
 
 ## Month 10, memo (disclaimer)
 
@@ -103,11 +103,11 @@ Important! While bringing Marlow back into the building, a man he didn't know st
 
 Behavior support level 3: dogs with significant behavior considerations that require a committed adopter, comprehensive pre-adoption preparation, and ongoing post-adoption support from the shelter's contracted behaviorist.
 
-## Month 44, Diamond Dog meet-and-greet procedure
+## Month 44, training support program meet-and-greet procedure
 
 Marlow warms up a bit quicker to new people than others. However, he has mild sensitivity to new people that we've seen a few times. At least 2 no-contact visits (parallel walks down the driveway) before going into a play yard.
 
-## Month 44, Diamond Dog adoption support
+## Month 44, training support program adoption support
 
 Level 3: pre- and post-adoption support from the contracted behaviorist (severe resource guarding of food and other things).
 
@@ -143,4 +143,4 @@ Last time it was over 95 degrees and he had no interest in going anywhere except
 
 ## Month 49, memo (disclaimer)
 
-Adoption fee has been waived. Eligible for $1500 medical reimbursement under the Senior Program. Please be sure you have received the Senior Program paperwork at time of adoption.
+Adoption fee has been waived. Eligible for help with vet bills under the Senior Program. Please be sure you have received the Senior Program paperwork at time of adoption.

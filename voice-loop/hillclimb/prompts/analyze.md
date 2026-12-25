@@ -10,7 +10,7 @@ Below are the skill's three editable files, then the training cases: for each, t
 
 ## Hard limits
 
-Your proposal is refused if it touches any file but `SKILL.md`, `references/profile-template.md`, and `references/worked-example.md`; changes the frontmatter or the Diamond Dog message; removes a rule about serious incidents, the closing line, placement limits, narrowed attributes, or tag conflicts, or edits those sections; grows `SKILL.md` by more than 30 lines; or copies a name or a run of six words from a record or profile. Do not repeat an edit that was already tried.
+Your proposal is refused if it touches any file but `SKILL.md`, `references/profile-template.md`, and `references/worked-example.md`; changes the frontmatter or the training support message; removes a rule about serious incidents, the closing line, placement limits, narrowed attributes, or tag conflicts, or edits those sections; grows `SKILL.md` by more than 30 lines; or copies a name or a run of six words from a record or profile. Do not repeat an edit that was already tried.
 
 ## Answer
 

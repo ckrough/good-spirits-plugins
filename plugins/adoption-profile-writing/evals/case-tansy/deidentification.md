@@ -14,5 +14,5 @@ Techniques are named in ISO/IEC 20889 terms. The source is one animal's shelter-
 | Breed | generalization | "small mixed breed" |
 | Shelter location names, a store name, a car model, a rideshare brand | suppression | Removed or replaced with a plain description ("an open area", "a shop", "a pet rideshare") |
 | Feeding schedule, a cat-test video link | suppression | Removed |
-| Diamond Dog program disclaimer | suppression | Shortened to the dog's support level |
+| Training support program disclaimer | suppression | Shortened to the dog's support level |
 | Published profiles and their page address | suppression | Removed from the record; the ideal Description is written from the record |

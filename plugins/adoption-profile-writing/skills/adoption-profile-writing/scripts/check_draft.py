@@ -16,7 +16,7 @@ them (positive trait labels are listed for review, not failed), shelter place an
 words (listed for review, not failed), first-person pronouns (the card is
 written about the animal, never as it), breed words (the attribute panel shows the breed),
 social/humanizing words, adopter screening phrases, absolute claims, platitudes,
-em-dashes, a program-name sentence sharing a line with other copy, and, on a card that names the Diamond Dog program, the Diamond Dog message word for word, after any senior program block.
+em-dashes, a program-name sentence sharing a line with other copy, and, on a card that names a training support program or uses part of its message, the training support message word for word, after any senior program block.
 A page address on its own line above ABOUT THIS PET is reported, not required. Placement constraints are listed but never counted against the draft.
 Exit status is 0 on PASS and 1 when there is something to fix.
 """
@@ -124,14 +124,15 @@ BREED_WORDS = [
 
 # Support and closing sentences in GOOD TO KNOW. Not struggles, so the struggle share leaves them out.
 SUPPORT_LINE_MARKERS = (
-    "diamond dog", "training support", "meet-and-greet", "meet and greet", "full history",
+    "training support", "meet-and-greet", "meet and greet", "full history",
     "go over his history", "go over her history", "go over their history",
     "thank you for considering", "start by submitting an application", "adoption application",
 )
 
-# A Diamond Dog's card carries this message word for word (references/profile-template.md).
-DIAMOND_DOG_SNIPPET = (
-    "[Name] is a [Shelter] Diamond Dog: [Shelter] provides training and guidance to help you settle "
+# The card of an animal in a training support program carries this message word for word (references/profile-template.md).
+MESSAGE_OPENING = "comes with training support"
+TRAINING_SUPPORT_SNIPPET = (
+    "[Name] comes with training support: [Shelter] provides training and guidance to help you settle "
     "[him/her] into [his/her] new home, at no cost to you. "
     "To meet [Name], please submit an adoption application. [Shelter] will then begin the "
     "matchmaking process, go over [his/her] full history with you, and set up a meet-and-greet. "
@@ -145,8 +146,8 @@ def _normalize(text: str) -> str:
 
 
 def _has_snippet(template: str, text: str) -> bool:
-    """`template` with any name in each [Name] slot (a card may open with "Polly Pocket" and
-    close with "Polly"), one shelter name in every [Shelter] slot, either pronoun, and the
+    """`template` with any name in each [Name] slot (a card may open with "Pickle Pie" and
+    close with "Pickle"), one shelter name in every [Shelter] slot, either pronoun, and the
     final period optional."""
     pattern = re.escape(_normalize(template).rstrip("."))
     for slot, alt in (("[his/her]", "(?:his|her)"), ("[him/her]", "(?:him|her)")):
@@ -158,12 +159,24 @@ def _has_snippet(template: str, text: str) -> bool:
     return re.search(pattern, _normalize(text)) is not None
 
 
-def has_diamond_dog_snippet(text: str) -> bool:
-    return _has_snippet(DIAMOND_DOG_SNIPPET, text)
+def has_training_support_message(text: str) -> bool:
+    return _has_snippet(TRAINING_SUPPORT_SNIPPET, text)
+
+
+# Any of these calls for the whole message. The last two are parts of it, so a card that swaps in the shelter's own
+# program name is caught too. "training support" alone is not here: a shelter can offer it outside a program.
+MESSAGE_CUES = re.compile(
+    MESSAGE_OPENING + r"|(?:training|behavior(?:al)?)[ -]support program"
+    r"|training and guidance to help you settle|begin the matchmaking process"
+)
+
+
+def needs_training_support_message(text: str) -> bool:
+    return MESSAGE_CUES.search(_normalize(text)) is not None
 
 
 # Lines naming a program or its offer are often stripped as boilerplate by scoring tools.
-PROGRAM_MARKERS = ("senior care plan", "senior program", "grey muzzle", "waives the adoption fee", "waives her adoption fee", "waives his adoption fee", "reimburses up to")
+PROGRAM_MARKERS = ("senior program", "grey muzzle", "waives the adoption fee", "waives her adoption fee", "waives his adoption fee", "reimburses up to")
 # A funder credit counts as part of a program block only beside a program sentence, because an animal's history can name a grant too.
 FUNDER_MARKERS = ("supported by a grant from", "funded by a grant from", "made possible by a grant from")
 
@@ -288,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     struggle = sum(
         word_count(s)
         for s in re.split(r"(?<=[.!?])\s+", strip_markup(gtk))
-        if not any(mk in s.lower() for mk in SUPPORT_LINE_MARKERS)
+        if not any(mk in " ".join(s.lower().split()) for mk in SUPPORT_LINE_MARKERS)
     )
     share = struggle / words if words else 0.0
     print(f"Struggle sentences in GOOD TO KNOW: {struggle} words, {share:.0%} of the card (target under 20%, one or two struggles)")
@@ -330,21 +343,26 @@ def main(argv: list[str] | None = None) -> int:
     if "—" in body:
         problems.append("em-dash present")
 
-    if "diamond dog" in prose.lower():
-        ok = has_diamond_dog_snippet(prose)
-        print(f"Diamond Dog message: {'present' if ok else 'missing or reworded'}")
+    # Read `body`: one line can name the senior program and this one, and `prose` leaves that line out.
+    if needs_training_support_message(body):
+        ok = has_training_support_message(body)
+        print(f"Training support message: {'present' if ok else 'missing or reworded'}")
         if not ok:
-            problems.append("use the Diamond Dog message from references/profile-template.md word for word")
+            problems.append(
+                "for an animal in a training or behavior support program, use the training support message from "
+                "references/profile-template.md word for word; for any other animal, reword the sentence taken from it"
+            )
 
     address = page_address(args.draft.read_text())
     print(f"Page address above ABOUT THIS PET: {address or 'none (optional)'}")
 
     # A senior program block is boilerplate and stripped from `prose`, so read `body`.
-    lowered = body.lower()
-    if "diamond dog" in lowered:
+    # The message's own opening is the last place its phrase appears; an earlier mention of the program is fine.
+    lowered = _normalize(body)
+    if MESSAGE_OPENING in lowered:
         program_at = [lowered.find(mk) for mk in PROGRAM_MARKERS if mk in lowered]
-        if program_at and max(program_at) > lowered.find("diamond dog"):
-            problems.append("put the senior program block before the Diamond Dog message")
+        if program_at and max(program_at) > lowered.rfind(MESSAGE_OPENING):
+            problems.append("put the senior program block before the training support message")
 
     for ln in body.splitlines():
         if _is_program_line(ln):

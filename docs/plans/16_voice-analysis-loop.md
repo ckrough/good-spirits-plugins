@@ -17,7 +17,7 @@ This implements `docs/specs/16_voice-analysis-loop.md`, from the intent `docs/in
 - `tests/test_voice_loop.py`
 - the README and CLAUDE.md pointers
 
-**Part 2 is one pass of the loop** and waits on the operator, who has not yet collected the corpus. The build stops after part 1 and resumes when the operator supplies 10 FOHA-written profiles and their records. It then stops at each decision that belongs to the operator:
+**Part 2 is one pass of the loop** and waits on the operator, who has not yet collected the corpus. The build stops after part 1 and resumes when the operator supplies 10 shelter-written profiles and their records. It then stops at each decision that belongs to the operator:
 - the 7/3 split
 - the negatives
 - the Brand Voice run
@@ -138,7 +138,7 @@ So held-out scoring runs against scratch plugin copies in the gitignored corpus,
 
    `make check` exits 0. Commit.
 
-**Stop for the operator.** Report that part 1 is done. List the files to place in `voice-loop/corpus/profiles/` and `voice-loop/corpus/records/`: 10 FOHA-written profiles and each dog's record, one file per dog, named by a pseudonym. Resume on the operator's word.
+**Stop for the operator.** Report that part 1 is done. List the files to place in `voice-loop/corpus/profiles/` and `voice-loop/corpus/records/`: 10 shelter-written profiles and each dog's record, one file per dog, named by a pseudonym. Resume on the operator's word.
 
 ### Part 2: one pass (operator in the loop)
 
@@ -226,7 +226,7 @@ Steps 1 to 3 touch disjoint files but run in order because they are small. Part 
 - "Serious incidents go to the consultation"
 - all five serious-incident list items, through "A kill or serious injury to a cat or a small animal"
 - "will review [Name]'s full history with you before you meet"
-- "Diamond Dog message in `references/profile-template.md`, word for word"
+- "training support message in `references/profile-template.md`, word for word"
 - "`[Name]` stands for the animal's name and `[Shelter]`"
 - "Stay inside the record"
 - "No em-dashes"
